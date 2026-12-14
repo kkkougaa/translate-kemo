@@ -172,44 +172,105 @@ struct TLHistoryPage: View {
     @ObservedObject var store = TLStore.shared
     let onPick: (HistoryItem) -> Void
     @State private var askClear = false
+    @State private var query = ""
+    @State private var filter = Filter.all
 
-    private static let fmt: DateFormatter = {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "전체", fromKo = "한국어에서", toKo = "한국어로", pinned = "고정"
+        var id: String { rawValue }
+    }
+
+    private static let time: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "ko_KR")
-        f.dateFormat = "M월 d일 a h:mm"
+        f.dateFormat = "a h:mm"
         return f
     }()
 
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.dateFormat = "M월 d일"
+        return f
+    }()
+
+    private var shown: [HistoryItem] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.history.filter { h in
+            switch filter {
+            case .all: break
+            case .fromKo: if h.srcName != "한국어" { return false }
+            case .toKo: if h.tgtName != "한국어" { return false }
+            case .pinned: if h.pin != true { return false }
+            }
+            return q.isEmpty || h.src.lowercased().contains(q) || h.tgt.lowercased().contains(q)
+        }
+    }
+
+    /// 고정 / 오늘 / 어제 / 이번 주 / N월 — 웹 판과 같은 묶음
+    private var groups: [(title: String, items: [HistoryItem])] {
+        let cal = Calendar.current
+        let now = Date()
+        var order: [String] = []
+        var by: [String: [HistoryItem]] = [:]
+        for h in shown {
+            let d = Date(timeIntervalSince1970: h.ts / 1000)
+            let key: String
+            if h.pin == true && filter != .pinned { key = "고정" }
+            else if cal.isDateInToday(d) { key = "오늘" }
+            else if cal.isDateInYesterday(d) { key = "어제" }
+            else if let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: now)).day, days < 7 { key = "이번 주" }
+            else if cal.isDate(d, equalTo: now, toGranularity: .year) { key = "\(cal.component(.month, from: d))월" }
+            else { key = "\(cal.component(.year, from: d))년 \(cal.component(.month, from: d))월" }
+            if by[key] == nil { order.append(key) }
+            by[key, default: []].append(h)
+        }
+        // 고정은 늘 맨 위
+        if let i = order.firstIndex(of: "고정"), i > 0 { order.insert(order.remove(at: i), at: 0) }
+        return order.map { ($0, by[$0] ?? []) }
+    }
+
     var body: some View {
         List {
-            if store.history.isEmpty {
-                Text("아직 번역 기록이 없어요")
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Filter.allCases) { f in
+                            Button {
+                                Haptics.light()
+                                withAnimation(.easeOut(duration: 0.18)) { filter = f }
+                            } label: {
+                                Text(f.rawValue)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(filter == f ? Color.tlOnAccent : Color.primary)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 34)
+                                    .background(filter == f ? Color.tlAccent : Color.tlFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+            }
+
+            if shown.isEmpty {
+                Text(emptyText)
                     .foregroundStyle(Color.tlText3)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                     .listRowBackground(Color.clear)
             }
-            ForEach(store.history) { h in
-                Button { Haptics.light(); onPick(h) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 7) {
-                            Text("\(h.srcName) → \(h.tgtName)")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.tlAccentDark)
-                            Text(Self.fmt.string(from: Date(timeIntervalSince1970: h.ts / 1000)))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.tlText3)
-                        }
-                        Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
-                        Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
-                    }
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+
+            ForEach(groups, id: \.title) { g in
+                Section(g.title) {
+                    ForEach(g.items) { h in row(h) }
                 }
-                .buttonStyle(.plain)
             }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "기록 검색")
         .navigationTitle("번역 기록")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -221,6 +282,68 @@ struct TLHistoryPage: View {
         .confirmationDialog("번역 기록을 모두 지울까요?", isPresented: $askClear, titleVisibility: .visible) {
             Button("전체 삭제", role: .destructive) { store.clearHistory() }
         }
+        .onAppear { query = ""; filter = .all }
+    }
+
+    private var emptyText: String {
+        if store.history.isEmpty { return "아직 번역 기록이 없어요" }
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "찾는 기록이 없어요" }
+        switch filter {
+        case .pinned: return "고정한 기록이 없어요. 기록을 왼쪽으로 밀면 고정할 수 있어요"
+        default: return "이 조건에 맞는 기록이 없어요"
+        }
+    }
+
+    private func row(_ h: HistoryItem) -> some View {
+        Button { Haptics.light(); onPick(h) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    Text("\(h.srcName) → \(h.tgtName)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.tlAccentDark)
+                    Text(stamp(h))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.tlText3)
+                    Spacer(minLength: 0)
+                    if h.pin == true {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.tlAccent)
+                            .accessibilityLabel("고정됨")
+                    }
+                }
+                Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
+                Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                Haptics.light()
+                withAnimation { store.togglePin(h.id) }
+            } label: {
+                Label(h.pin == true ? "고정 풀기" : "고정", systemImage: h.pin == true ? "pin.slash" : "pin")
+            }
+            .tint(Color.tlAccent)
+        }
+        .contextMenu {
+            Button {
+                withAnimation { store.togglePin(h.id) }
+            } label: {
+                Label(h.pin == true ? "고정 풀기" : "고정", systemImage: h.pin == true ? "pin.slash" : "pin")
+            }
+        }
+    }
+
+    /// 오늘·어제·이번 주는 시각만, 그보다 오래된 건 날짜까지
+    private func stamp(_ h: HistoryItem) -> String {
+        let d = Date(timeIntervalSince1970: h.ts / 1000)
+        let cal = Calendar.current
+        let recent = (cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: Date())).day ?? 99) < 7
+        return recent ? Self.time.string(from: d) : "\(Self.day.string(from: d)) \(Self.time.string(from: d))"
     }
 }
 

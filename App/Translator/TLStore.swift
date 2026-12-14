@@ -138,7 +138,17 @@ final class TLStore: ObservableObject {
                                tgtName: srcLang == "ko" ? cfg.label : "한국어",
                                ts: Date().timeIntervalSince1970 * 1000)
         history.insert(item, at: 0)
-        if history.count > 200 { history.removeLast(history.count - 200) }
+        if history.count > 200 {
+            // 고정한 건 오래돼도 남긴다
+            let pinned = history.dropFirst(200).filter { $0.pin == true }
+            history = Array(history.prefix(200)) + pinned
+        }
+        d.set(try? JSONEncoder().encode(history), forKey: k("trans_history"))
+    }
+
+    func togglePin(_ id: String) {
+        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
+        history[i].pin = history[i].pin == true ? nil : true
         d.set(try? JSONEncoder().encode(history), forKey: k("trans_history"))
     }
 

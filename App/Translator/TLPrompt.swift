@@ -57,6 +57,8 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var srcName: String
     var tgtName: String
     var ts: Double
+    /// 고정한 기록 — 웹 판 localStorage 의 pin 과 같은 이름
+    var pin: Bool? = nil
     var id: String { "\(ts)|\(src)" }
 }
 
