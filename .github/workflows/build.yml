@@ -2,7 +2,8 @@
 #   build      : 푸시(main 포함)하면 컴파일 확인만 한다 (무서명, ipa 안 만듦)
 #   testflight : 손으로 실행(Actions → Build · TestFlight → Run workflow)할 때만 — 고른 브랜치를
 #                정식 서명해서 TestFlight 에 올린다.
-#                App Store Connect API 키가 저장소 Secrets 에 아직 없으면 무서명 ipa 만 아티팩트로 남긴다.
+#                무서명 ipa 도 늘 만들어 GitHub 릴리스(ios-v버전-런번호)에 붙인다.
+#                App Store Connect API 키가 저장소 Secrets 에 아직 없으면 무서명 ipa 만 남긴다.
 #   processing : 올린 빌드의 애플 처리를 기다린다
 #   review     : 처리가 끝나면 외부 테스트 그룹에 넣고 베타 앱 심사에 낸다 ('심사까지 제출'을 끄면 건너뛴다)
 #
@@ -96,7 +97,9 @@ jobs:
   testflight:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 45
+    permissions:
+      contents: write
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -257,9 +260,8 @@ jobs:
           "$RUNNER_TEMP/asc/bin/python" .github/scripts/asc_certs.py \
             "${{ steps.keys.outputs.path }}" "$ASC_KEY_ID" "$ASC_ISSUER_ID" revoke $SERIALS
 
-      # ── 키가 없을 때: 무서명 ipa ──
+      # ── 무서명 ipa: 늘 만들어서 GitHub 릴리스에 붙인다 (사이드로드용, 퍼슈트프라이데이와 같은 방식) ──
       - name: 무서명 빌드
-        if: steps.keys.outputs.ok != '1'
         run: |
           set -o pipefail
           xcodebuild \
@@ -279,10 +281,21 @@ jobs:
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "Payload/$(basename "$APP")/Info.plist" || echo dev)
-          zip -qr "TranslateKemo-${VERSION}-unsigned.ipa" Payload
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          zip -qr "TranslateKemo-${VERSION}-${{ github.run_number }}-unsigned.ipa" Payload
+
+      - name: GitHub 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${VERSION}-${{ github.run_number }}"
+          gh release create "$TAG" *-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "iOS ${VERSION} (${{ github.run_number }}) · 무서명" \
+            --notes "무서명 ipa (사이드로드용). 브랜치: ${{ github.ref_name }}, 커밋: ${{ github.sha }}"
 
       - name: 무서명 ipa 올리기
-        if: steps.keys.outputs.ok != '1'
         uses: actions/upload-artifact@v4
         with:
           name: TranslateKemo-unsigned-ipa
