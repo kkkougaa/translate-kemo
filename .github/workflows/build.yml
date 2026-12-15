@@ -94,7 +94,8 @@ jobs:
 
   testflight:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    runs-on: macos-15
+    # 키보드 엔진(iikb)이 Xcode 26 후반 버전을 요구한다 — build 잡과 같은 러너
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
