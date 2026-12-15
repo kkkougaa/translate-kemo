@@ -2,9 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.com.kouga.kemotranslate</string>
-	</array>
+	<!-- 앱 그룹(group.com.kouga.kemotranslate)은 번역 버튼 단계에서 넣는다.
+	     그 전에 developer.apple.com 의 Identifiers 에서 com.kouga.kemotranslate.keyboard 에
+	     App Groups 를 켜고 그룹을 골라 둬야 한다 — API 키 자동 서명으로는 그룹을 못 붙인다. -->
 </dict>
 </plist>
