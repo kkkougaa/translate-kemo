@@ -38,12 +38,22 @@ final class TLActionModel: ObservableObject {
     @Published private(set) var needKey = false
     @Published var keyInput = ""
     @Published var toast: String?
+    /// 받은 글에 바로 답장 — 한국어로 쓰면 상대 언어로 옮긴다
+    @Published var replyInput = ""
+    @Published private(set) var reply = ""
+    @Published private(set) var replyBusy = false
+    @Published private(set) var replyError = ""
 
     private var settings = TLActionStore.load()
     private var task: Task<Void, Never>?
     private var seq = 0
+    private var replyTask: Task<Void, Never>?
+    private var replySeq = 0
 
     var toKO: Bool { srcLang != "ko" }
+    /// 답장을 쓸 수 있나 — 상대 글(외국어)을 한국어로 읽고 난 뒤
+    var canReply: Bool { toKO && done && !result.isEmpty }
+    var replyName: String { TLLang.cfg(srcLang).label }
     var outLang: String { toKO ? "ko" : tgtLang }
     var srcName: String { srcLang == "ko" ? "한국어" : TLLang.cfg(srcLang).label }
     var tgtName: String { toKO ? "한국어" : TLLang.cfg(tgtLang).label }
@@ -108,11 +118,91 @@ final class TLActionModel: ObservableObject {
         busy = true; streaming = false; done = false
         result = ""; comment = ""; error = ""
 
+        let sLang = srcLang, tLang = tgtLang
+        let draw: @MainActor (String) -> Void = { [weak self] full in
+            guard let self, my == self.seq else { return }
+            self.streaming = true
+            self.result = TLText.splitComment(full).body.trimmedStart
+        }
+
+        task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let out = try await self.run(text, srcLang: sLang, tgtLang: tLang, strict: true, extra: "", draw: draw)
+                guard my == self.seq else { return }
+                self.result = out.text
+                self.comment = out.comment
+                self.busy = false
+                self.streaming = false
+                self.done = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch is CancellationError {
+            } catch {
+                guard my == self.seq else { return }
+                self.busy = false
+                self.streaming = false
+                self.error = "오류: " + error.localizedDescription
+                // 키가 틀렸으면 바로 다시 넣을 수 있게 칸을 연다
+                if error.localizedDescription.contains("API 키") { self.needKey = true }
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+        }
+    }
+
+    /// 한국어 답장을 상대 글의 언어로. 상대 글은 가리키는 말·낱말을 맞추는 참고로만 넘긴다.
+    func translateReply() {
+        replyTask?.cancel()
+        replySeq += 1
+        let my = replySeq
+        let text = replyInput.trimmed
+        guard !text.isEmpty, toKO else { return }
+        guard settings.hasKey else { needKey = true; return }
+        replyBusy = true
+        reply = ""; replyError = ""
+
+        let extra = "[원문]은 상대가 보낸 아래 글에 대한 답장입니다. 상대 글은 무엇을 가리키는지, "
+            + "상대가 쓴 낱말과 호칭이 무엇인지 알아보는 데만 쓰고, 상대 글을 번역하거나 결과에 넣지 마세요.\n"
+            + "[상대 글]\n" + String(source.prefix(1500))
+        let tLang = srcLang
+        let draw: @MainActor (String) -> Void = { [weak self] full in
+            guard let self, my == self.replySeq else { return }
+            self.reply = TLText.splitComment(full).body.trimmedStart
+        }
+
+        replyTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let out = try await self.run(text, srcLang: "ko", tgtLang: tLang, strict: false, extra: extra, draw: draw)
+                guard my == self.replySeq else { return }
+                self.reply = out.text
+                self.replyBusy = false
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch is CancellationError {
+            } catch {
+                guard my == self.replySeq else { return }
+                self.replyBusy = false
+                self.replyError = "오류: " + error.localizedDescription
+                if error.localizedDescription.contains("API 키") { self.needKey = true }
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+        }
+    }
+
+    func copyReply() {
+        guard !reply.isEmpty, !replyBusy else { return }
+        UIPasteboard.general.string = reply
+        Haptics.light()
+        show("답장을 복사했어요")
+    }
+
+    /// 번역 요청 하나 — 프롬프트를 만들고 흘려 받은 뒤 본 앱과 같은 규칙으로 다듬는다
+    private func run(_ text: String, srcLang sLang: String, tgtLang tLang: String, strict: Bool, extra: String,
+                     draw: @escaping @MainActor (String) -> Void) async throws -> (text: String, comment: String) {
         let s = settings
-        let sLang = srcLang, tLang = tgtLang, outL = outLang, toKO = self.toKO
+        let outL = sLang == "ko" ? tLang : "ko", toKO = sLang != "ko"
         let glossary = Glossary.parse(s.glossary[tLang] ?? "")
-        let ctx = TLPrompt.Context(srcLang: sLang, tgtLang: tLang, tone: "none", strict: true,
-                                   extraOn: false, extraText: "", charPrompt: s.charPrompt,
+        let ctx = TLPrompt.Context(srcLang: sLang, tgtLang: tLang, tone: "none", strict: strict,
+                                   extraOn: !extra.isEmpty, extraText: extra, charPrompt: s.charPrompt,
                                    tones: TLPrompt.defaultTones, glossary: glossary, bannedRaw: s.banned[tLang] ?? "")
         let prompt = TLPrompt.build(text, ctx)
         let parsed = TLText.parseInput(text)
@@ -122,42 +212,17 @@ final class TLActionModel: ObservableObject {
         let timeout: TimeInterval = s.thinking ? 90 : 25
         let model = s.effectiveModel, key = s.apiKey.trimmed
 
-        let draw: @MainActor (String) -> Void = { [weak self] full in
-            guard let self, my == self.seq else { return }
-            self.streaming = true
-            self.result = TLText.splitComment(full).body.trimmedStart
+        let full = try await Gemini.withRetry {
+            try await Gemini.streamOnce(model: model, key: key, body: body, timeout: timeout, onText: draw)
         }
-
-        task = Task { [weak self] in
-            do {
-                let full = try await Gemini.withRetry {
-                    try await Gemini.streamOnce(model: model, key: key, body: body, timeout: timeout, onText: draw)
-                }
-                guard let self, my == self.seq else { return }
-                // 본문만 다듬는다 — 읽는 법 꼬리 떼기, 전각 숫자·영문 반각, 용어집 강제. 코멘트는 그대로.
-                var cs = full.trimmed.components(separatedBy: TLText.commentSep)
-                cs[0] = Glossary.enforce(TLText.tidyOut(cs[0], tgtLang: outL), srcText: parsed.body,
-                                         outLang: outL, pairs: glossary, toKO: toKO)
-                let split = TLText.splitComment(cs.joined(separator: TLText.commentSep))
-                let clean = TLText.cleanForCopy(split.body)
-                if clean.isEmpty { throw GeminiError(message: "번역 결과를 받지 못했습니다.") }
-                self.result = clean
-                self.comment = (split.comment ?? "").trimmed
-                self.busy = false
-                self.streaming = false
-                self.done = true
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch is CancellationError {
-            } catch {
-                guard let self, my == self.seq else { return }
-                self.busy = false
-                self.streaming = false
-                self.error = "오류: " + error.localizedDescription
-                // 키가 틀렸으면 바로 다시 넣을 수 있게 칸을 연다
-                if error.localizedDescription.contains("API 키") { self.needKey = true }
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-            }
-        }
+        // 본문만 다듬는다 — 읽는 법 꼬리 떼기, 전각 숫자·영문 반각, 용어집 강제. 코멘트는 그대로.
+        var cs = full.trimmed.components(separatedBy: TLText.commentSep)
+        cs[0] = Glossary.enforce(TLText.tidyOut(cs[0], tgtLang: outL), srcText: parsed.body,
+                                 outLang: outL, pairs: glossary, toKO: toKO)
+        let split = TLText.splitComment(cs.joined(separator: TLText.commentSep))
+        let clean = TLText.cleanForCopy(split.body)
+        if clean.isEmpty { throw GeminiError(message: "번역 결과를 받지 못했습니다.") }
+        return (clean, (split.comment ?? "").trimmed)
     }
 
     func copy(both: Bool) {
@@ -175,7 +240,7 @@ final class TLActionModel: ObservableObject {
         }
     }
 
-    func cancel() { task?.cancel(); seq += 1 }
+    func cancel() { task?.cancel(); seq += 1; replyTask?.cancel(); replySeq += 1 }
 }
 
 // MARK: 카드
@@ -190,6 +255,8 @@ struct TLActionView: View {
     var canReplace = true
     @State private var shown = false
     @State private var srcOpen = false
+    @State private var replyOpen = false
+    @FocusState private var replyFocus: Bool
 
     var body: some View {
         if embedded {
@@ -264,7 +331,12 @@ struct TLActionView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if m.needKey { keyField }
-                footer
+                if replyOpen {
+                    replyArea
+                } else {
+                    footer
+                    if m.canReply { replyStart }
+                }
                 if embedded, let t = m.toast {
                     Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.taText2)
                 }
@@ -362,9 +434,112 @@ struct TLActionView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 300)
+            // 답장을 쓰는 동안엔 키보드 자리를 남기려고 낮춘다
+            .frame(maxHeight: replyOpen ? 120 : 300)
             .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    // MARK: 답장
+
+    /// 읽고 나면 바로 아래에 — 앱을 오가지 않고 이 카드에서 답장까지 끝낸다
+    private var replyStart: some View {
+        Button {
+            Haptics.light()
+            withAnimation(.snappy(duration: 0.25)) { replyOpen = true; srcOpen = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { replyFocus = true }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+                Text("\(m.replyName)로 답장 쓰기")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Color.taAccentDark)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(Color.taAccent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var replyArea: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+                    .font(.system(size: 12, weight: .bold))
+                Text("답장 · 한국어 → \(m.replyName)")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    replyFocus = false
+                    withAnimation(.snappy(duration: 0.25)) { replyOpen = false }
+                } label: {
+                    Text("접기").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.taText2)
+                }
+                .buttonStyle(.plain)
+            }
+            .foregroundStyle(Color.taAccentDark)
+
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("한국어로 답장을 써 주세요", text: $m.replyInput, axis: .vertical)
+                    .lineLimit(1...4)
+                    .font(.system(size: 15))
+                    .focused($replyFocus)
+                    .submitLabel(.send)
+                    .onSubmit { send() }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.taFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                let off = m.replyInput.trimmed.isEmpty || m.replyBusy
+                Button(action: send) {
+                    Image(systemName: m.replyBusy ? "ellipsis" : "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.taAccent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(off)
+                .opacity(off ? 0.5 : 1)
+                .accessibilityLabel("답장 번역")
+            }
+
+            if m.replyBusy && m.reply.isEmpty {
+                TADots().padding(.vertical, 4)
+            } else if !m.reply.isEmpty {
+                Text(m.reply)
+                    .font(.system(size: 17))
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !m.replyError.isEmpty {
+                Text(m.replyError)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.taRed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            let off = m.reply.isEmpty || m.replyBusy
+            HStack(spacing: 8) {
+                GlassPillButton(title: "답장 복사", systemImage: "doc.on.doc", tint: .taAccent, prominent: true) {
+                    m.copyReply()
+                }
+                GlassPillButton(title: "복사하고 닫기") {
+                    m.copyReply()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { close() }
+                }
+            }
+            .disabled(off)
+            .opacity(off ? 0.5 : 1)
+        }
+    }
+
+    private func send() {
+        guard !m.replyInput.trimmed.isEmpty, !m.replyBusy else { return }
+        Haptics.light()
+        replyFocus = false
+        m.translateReply()
     }
 
     private var commentBox: some View {

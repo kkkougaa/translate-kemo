@@ -7,6 +7,7 @@ import UIKit
 // 아래 탭 바(iOS 26 에선 리퀴드 글래스): 번역 · PIP 번역 · 대화 모드 · 메뉴(오른쪽 서랍, 설정은 그 안에)
 
 enum TLRoute: Hashable { case history, glossary, settings, tones, chips, study, words, talk, screen }
+extension TLRoute: Identifiable { var id: Self { self } }
 enum TLTab: Hashable { case home, screen, talk, settings }
 
 struct TranslatorView: View {
@@ -22,6 +23,8 @@ struct TranslatorView: View {
     /// 쓰기 버튼 → 번역 화면 맨 위로
     @State private var scrollTopTick = 0
     @State private var drawerOpen = false
+    /// 서랍에서 연 기록·공부·표현 노트·용어집. 시트로 띄워서 지금 탭과 번역 화면을 그대로 둔다
+    @State private var drawerSheet: TLRoute?
     @State private var optOpen = false
     @State private var fbText = ""
     @FocusState private var focus: Field?
@@ -69,9 +72,11 @@ struct TranslatorView: View {
         .onChange(of: tab) { _, t in visited.insert(t) }
         .overlay {
             TLDrawer(open: $drawerOpen) { route in
-                if route == .settings { tab = .settings } else { tab = .home; path = [route] }
+                // 설정만 메뉴 칸 자리로 간다. 나머지는 시트로 잠깐 열어 보고 닫으면 하던 화면 그대로
+                if route == .settings { tab = .settings } else { drawerSheet = route }
             }
         }
+        .sheet(item: $drawerSheet) { r in drawerPage(r) }
         .tint(.tlAccent)
         .task { TLShare.publish() }
     }
@@ -111,6 +116,20 @@ struct TranslatorView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focus = .input }
     }
 
+    /// 서랍 시트 — 제 내비게이션을 따로 가져서 공부 ↔ 표현 노트처럼 안에서 오가도 홈 스택을 안 건드린다
+    private func drawerPage(_ r: TLRoute) -> some View {
+        NavigationStack {
+            routeContent(r)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("닫기") { drawerSheet = nil }
+                    }
+                }
+                .navigationDestination(for: TLRoute.self) { routeContent($0) }
+        }
+        .tint(.tlAccent)
+    }
+
     /// 들어가는 화면에도 하단 바 자리를 비운다
     private func routeView(_ r: TLRoute) -> some View {
         routeContent(r).tlBarSpace()
@@ -119,7 +138,7 @@ struct TranslatorView: View {
     @ViewBuilder
     private func routeContent(_ r: TLRoute) -> some View {
         switch r {
-        case .history: TLHistoryPage { h in m.loadHistory(h); path = []; tab = .home }
+        case .history: TLHistoryPage { h in m.loadHistory(h); path = []; drawerSheet = nil; tab = .home }
         case .glossary: TLGlossaryPage(lang: m.tgtLang)
         case .settings: TLSettingsPage(tgtLang: m.tgtLang)
         case .tones: TLTonesPage()
