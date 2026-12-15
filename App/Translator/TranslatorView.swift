@@ -902,7 +902,7 @@ struct TranslatorView: View {
             .background(Color.tlFill, in: Capsule())
     }
 
-    /// 읽기 · 공유 · 다시 읽기, 오른쪽에 원문+번역 복사와 번역만 복사
+    /// 읽기 · 공유 · 다시 읽기, 오른쪽에 번역만 복사(강조)와 원문+번역 복사
     private var resultFooter: some View {
         HStack(spacing: 2) {
             Button { m.toggleTTS() } label: {
@@ -934,8 +934,11 @@ struct TranslatorView: View {
             }
             Spacer(minLength: 4)
             HStack(spacing: 6) {
+                // 번역만 복사가 제일 자주 쓰여서 앞에 두고 색으로 따로 보이게 한다
+                copyPill("번역 복사", icon: "doc.on.doc", main: true) { m.copyResult() }
+                    .accessibilityLabel("번역만 복사")
                 copyPill("원문+번역") { m.copyBoth() }
-                copyPill("복사") { m.copyResult() }
+                    .accessibilityLabel("원문과 번역 같이 복사")
             }
         }
         .padding(.horizontal, 8)
@@ -944,14 +947,20 @@ struct TranslatorView: View {
         .animation(.easeOut(duration: 0.2), value: m.showBackTranslation)
     }
 
-    private func copyPill(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func copyPill(_ title: String, icon: String? = nil, main: Bool = false,
+                          _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.primary)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Color.tlFill, in: Capsule())
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
+                Text(title)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(main ? Color.tlAccentDark : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(main ? Color.tlAccent.opacity(0.16) : Color.tlFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .tapHaptic()

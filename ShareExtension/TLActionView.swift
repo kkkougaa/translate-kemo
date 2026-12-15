@@ -404,7 +404,7 @@ struct TLActionView: View {
     private var footer: some View {
         let off = m.result.isEmpty || m.busy
         return HStack(spacing: 8) {
-            GlassPillButton(title: "복사") { m.copy(both: false) }
+            GlassPillButton(title: "번역 복사") { m.copy(both: false) }
             GlassPillButton(title: "원문+번역") { m.copy(both: true) }
             if canReplace {
                 GlassPillButton(title: "바꿔 넣기", tint: .taAccent, prominent: true) {

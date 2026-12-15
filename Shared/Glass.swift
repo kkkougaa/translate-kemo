@@ -67,6 +67,8 @@ struct GlassPillButton: View {
             HStack(spacing: 6) {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(prominent ? Color.white : Color.primary)
