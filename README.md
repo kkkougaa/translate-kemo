@@ -13,8 +13,9 @@
 
 - `main` 에 합치면 정식 서명해서 **TestFlight** 에 올린다. 저장소 Secrets 가 필요하다:
   `ASC_KEY_ID` · `ASC_ISSUER_ID` · `ASC_KEY_P8`(App Store Connect 팀 API 키 .p8 내용 전체) · `APPLE_TEAM_ID`.
-  없으면 무서명 ipa 만 아티팩트로 남긴다.
+  없으면 테스트플라이트는 건너뛴다.
 - 그 밖의 브랜치는 컴파일 확인만 한다.
+- 어느 쪽이든 **무서명 ipa** 를 매번 아티팩트(`TranslateKemo-unsigned-ipa`)로 남긴다. 빌드 번호는 실행 번호.
 
 ## 구조
 
