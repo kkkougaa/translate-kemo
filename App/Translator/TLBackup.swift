@@ -116,7 +116,8 @@ enum TLBackup {
                                tgtName: h["tgtName"] as? String ?? "",
                                ts: (h["ts"] as? NSNumber)?.doubleValue ?? 0,
                                pin: (h["pin"] as? Bool) == true ? true : nil,
-                               sl: h["sl"] as? String, tl: h["tl"] as? String, cmt: h["cmt"] as? String)
+                               sl: h["sl"] as? String, tl: h["tl"] as? String, cmt: h["cmt"] as? String,
+                               tone: h["tone"] as? String, strict: h["strict"] as? Bool)
         }
         return try? JSONEncoder().encode(Array(items.prefix(200)))
     }

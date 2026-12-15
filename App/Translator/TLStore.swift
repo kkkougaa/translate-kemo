@@ -133,14 +133,21 @@ final class TLStore: ObservableObject {
     /// 공부 출제 참고·용어집 제안도 여기서 뽑는다. 200개까지.
     /// 기록을 누르면 다시 번역하지 않고 이 결과를 그대로 띄운다. 그래서 글을 자르지 않고
     /// (입력은 2000자까지), 언어 코드와 코멘트도 같이 남긴다.
-    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String, comment: String = "") {
+    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String, comment: String = "",
+                     tone: String? = nil, strict: Bool? = nil) {
         let cfg = TLLang.cfg(tgtLang)
         let cmt = comment.trimmed
-        let item = HistoryItem(src: String(src.prefix(2000)), tgt: String(tgt.prefix(4000)),
+        var item = HistoryItem(src: String(src.prefix(2000)), tgt: String(tgt.prefix(4000)),
                                srcName: srcLang == "ko" ? "한국어" : cfg.label,
                                tgtName: srcLang == "ko" ? cfg.label : "한국어",
                                ts: Date().timeIntervalSince1970 * 1000,
-                               sl: srcLang, tl: tgtLang, cmt: cmt.isEmpty ? nil : String(cmt.prefix(1000)))
+                               sl: srcLang, tl: tgtLang, cmt: cmt.isEmpty ? nil : String(cmt.prefix(1000)),
+                               tone: tone, strict: strict)
+        // 같은 글을 같은 방향으로 다시 번역하면 하나로 합친다 — 고정은 이어받는다
+        if let i = history.firstIndex(where: { $0.src == item.src && $0.srcName == item.srcName && $0.tgtName == item.tgtName }) {
+            item.pin = history[i].pin
+            history.remove(at: i)
+        }
         history.insert(item, at: 0)
         if history.count > 200 {
             // 고정한 건 오래돼도 남긴다

@@ -63,6 +63,9 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var sl: String? = nil
     var tl: String? = nil
     var cmt: String? = nil
+    /// 그때 말투 · 원문 충실 — 기록을 열면 이 설정으로 되돌린다 (예전 기록엔 없다)
+    var tone: String? = nil
+    var strict: Bool? = nil
     var id: String { "\(ts)|\(src)" }
 
     /// 예전 기록엔 언어 코드가 없다. 표시 이름(日本語 등)으로 되찾는다.

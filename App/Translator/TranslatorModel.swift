@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -82,6 +83,15 @@ final class TranslatorModel: ObservableObject {
     var task: Task<Void, Never>?
     var reqSeq = 0
     private var detectTask: Task<Void, Never>?
+    private var draftSink: AnyCancellable?
+
+    init() {
+        restoreDraft()
+        // 무엇이 바뀌든 잠깐 멈추면 쓰던 상태를 저장한다 (앱이 꺼져도 이어서 쓰게)
+        draftSink = objectWillChange
+            .debounce(for: .milliseconds(700), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.saveDraft() }
+    }
 
     var toKO: Bool { srcLang != "ko" }
     var outLang: String { srcLang == "ko" ? tgtLang : "ko" }
@@ -314,7 +324,7 @@ final class TranslatorModel: ObservableObject {
                 let clean = TLText.cleanForCopy(split.body)
                 if !text.isEmpty {
                     self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang,
-                                           comment: split.comment ?? "")
+                                           comment: split.comment ?? "", tone: ctx.tone, strict: ctx.strict)
                 }
                 self.originalText = parsed.body
                 self.conversation = [
@@ -350,6 +360,7 @@ final class TranslatorModel: ObservableObject {
         reqSeq += 1
         let my = reqSeq
         let outL = outLang, sLang = srcLang, tLang = tgtLang, toKO = self.toKO
+        let tn = tone, st = strict
         let srcName = toKO ? TLLang.cfg(tgtLang).label : "한국어", oName = outName
         let parsed = TLText.parseInput(text)
         let pairs = store.glossary(tgtLang)
@@ -378,7 +389,7 @@ final class TranslatorModel: ObservableObject {
                 let tidy = Glossary.enforce(TLText.tidyOut(raw, tgtLang: outL), srcText: parsed.body,
                                             outLang: outL, pairs: pairs, toKO: toKO)
                 let clean = TLText.cleanForCopy(tidy)
-                self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang)
+                self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang, tone: tn, strict: st)
                 self.originalText = parsed.body
                 // 피드백은 Gemini 로 — 같은 시작 대화를 깔아 둔다
                 self.conversation = [
@@ -537,10 +548,13 @@ final class TranslatorModel: ObservableObject {
             langLocked = true   // 고치다가 자동 감지가 언어를 바꾸지 않게
             srcLang = l.src
             tgtLang = l.tgt
-            if !toneAvailable(tone) { tone = "none" }
         } else {
             langLocked = false
         }
+        // 그때 말투·원문 충실로 (예전 기록엔 없으니 지금 설정 그대로)
+        if let t = h.tone { tone = t }
+        if !toneAvailable(tone) { tone = "none" }
+        if let s = h.strict { strict = s }
         input = h.src
         let tgt = h.tgt.trimmed
         guard !tgt.isEmpty else { return }
@@ -552,6 +566,51 @@ final class TranslatorModel: ObservableObject {
         ]
         result = tgt
         comment = (h.cmt ?? "").trimmed
+        succeeded = true
+    }
+
+    // MARK: 쓰던 상태 저장
+
+    private struct Draft: Codable {
+        var input = "", srcLang = "ko", tgtLang = "ja", userTgt = "ja"
+        var langLocked = false
+        var tone = "none", strict = true, extraOn = false, extraText = ""
+        var result = "", comment = ""
+    }
+    private static let draftKey = "tl.draft"
+
+    /// 입력·언어·옵션과 다 끝난 번역 결과. 번역 중이거나 사진 결과면 결과는 빼고 입력만.
+    func saveDraft() {
+        let keep = succeeded && !busy && mode == .translate && attachedData == nil && !result.isEmpty
+        let dft = Draft(input: input, srcLang: srcLang, tgtLang: tgtLang, userTgt: userTgt, langLocked: langLocked,
+                        tone: tone, strict: strict, extraOn: extraOn, extraText: extraText,
+                        result: keep ? result : "", comment: keep ? comment : "")
+        if let data = try? JSONEncoder().encode(dft) { UserDefaults.standard.set(data, forKey: Self.draftKey) }
+    }
+
+    private func restoreDraft() {
+        guard let data = UserDefaults.standard.data(forKey: Self.draftKey),
+              let dft = try? JSONDecoder().decode(Draft.self, from: data) else { return }
+        let ok: (String) -> Bool = { TLLang.order.contains($0) }
+        srcLang = dft.srcLang == "ko" || ok(dft.srcLang) ? dft.srcLang : "ko"
+        tgtLang = ok(dft.tgtLang) ? dft.tgtLang : "ja"
+        userTgt = ok(dft.userTgt) ? dft.userTgt : tgtLang
+        langLocked = dft.langLocked
+        strict = dft.strict
+        extraOn = dft.extraOn
+        extraText = dft.extraText
+        tone = toneAvailable(dft.tone) ? dft.tone : "none"
+        input = dft.input
+        detectTask?.cancel()   // 되살린 언어를 감지가 뒤집지 않게
+        guard !dft.result.isEmpty else { return }
+        let body = TLText.parseInput(dft.input).body
+        originalText = body
+        conversation = [
+            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: body, result: dft.result)]]],
+            ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
+        ]
+        result = dft.result
+        comment = dft.comment
         succeeded = true
     }
 
