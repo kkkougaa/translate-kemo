@@ -170,7 +170,7 @@ enum SpokenNumber {
             steps(all).count > 1, !groups.contains(where: { $0.count >= 3 && [[1], [-1]].contains(steps($0)) }),
             Set(groups).count == groups.count, all.dropFirst(2) != all.dropLast(2)
         else { return nil }
-        let split = { (sizes: [Int]) in
+        let hyphenated = { (sizes: [Int]) in
             sizes.reduce(into: (parts: [String](), rest: Substring(all))) {
                 $0.parts.append(String($0.rest.prefix($1)))
                 $0.rest = $0.rest.dropFirst($1)
@@ -179,7 +179,7 @@ enum SpokenNumber {
         let written =
             groups.count > 1
             ? groups.joined(separator: "-")
-            : all.count == 10 ? split([3, 3, 4]) : all.count == 11 && all.first == "1" ? split([1, 3, 3, 4]) : all
+            : all.count == 10 ? hyphenated([3, 3, 4]) : all.count == 11 && all.first == "1" ? hyphenated([1, 3, 3, 4]) : all
         return (written + tail, end)
     }
 

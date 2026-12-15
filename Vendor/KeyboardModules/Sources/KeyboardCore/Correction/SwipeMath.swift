@@ -3,7 +3,13 @@ extension Math {
         let x = x.clamped(lowerBound: SIMD8(repeating: -87), upperBound: SIMD8(repeating: 88))
         let k = (x * 1.442_695_04).rounded(.toNearestOrEven)
         let r = x - k * 0.693_359_375 - k * -2.121_944_4e-4
-        let p = 1 + r * (1 + r * (0.5 + r * (1.0 / 6 + r * (1.0 / 24 + r * (1.0 / 120 + r * (1.0 / 720))))))
+        let c6: Float = 1.0 / 720, c5: Float = 1.0 / 120, c4: Float = 1.0 / 24, c3: Float = 1.0 / 6
+        var p: SIMD8<Float> = c5 + r * c6
+        p = c4 + r * p
+        p = c3 + r * p
+        p = 0.5 + r * p
+        p = 1 + r * p
+        p = 1 + r * p
         let scale = unsafeBitCast((SIMD8<Int32>(k, rounding: .toNearestOrEven) &+ 127) &<< 23, to: SIMD8<Float>.self)
         return p * scale
     }

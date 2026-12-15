@@ -61,11 +61,11 @@ enum Spoken {
         while end < words.count {
             let word = words[end]
             let parts = word.split(separator: "-")
-            let value =
+            let found =
                 parts.count == 2
                 ? value(of: parts[0]).flatMap { tens in value(of: parts[1]).flatMap { joined(tens, $0) } }
                 : value(of: word)
-            if let value, !said || total + group > 0, group % 100 == 0 || joined(group % 100, value) != nil {
+            if let value = found, !said || total + group > 0, group % 100 == 0 || joined(group % 100, value) != nil {
                 group += value
             } else if word == "hundred", said, (1...99).contains(group) {
                 group *= 100
