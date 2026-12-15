@@ -114,7 +114,9 @@ enum TLBackup {
             return HistoryItem(src: src, tgt: tgt,
                                srcName: h["srcName"] as? String ?? "",
                                tgtName: h["tgtName"] as? String ?? "",
-                               ts: (h["ts"] as? NSNumber)?.doubleValue ?? 0)
+                               ts: (h["ts"] as? NSNumber)?.doubleValue ?? 0,
+                               pin: (h["pin"] as? Bool) == true ? true : nil,
+                               sl: h["sl"] as? String, tl: h["tl"] as? String, cmt: h["cmt"] as? String)
         }
         return try? JSONEncoder().encode(Array(items.prefix(200)))
     }

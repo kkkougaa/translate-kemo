@@ -312,7 +312,10 @@ final class TranslatorModel: ObservableObject {
 
                 let split = TLText.splitComment(result)
                 let clean = TLText.cleanForCopy(split.body)
-                if !text.isEmpty { self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang) }
+                if !text.isEmpty {
+                    self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang,
+                                           comment: split.comment ?? "")
+                }
                 self.originalText = parsed.body
                 self.conversation = [
                     ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: parsed.body, result: result)]]],
@@ -524,9 +527,32 @@ final class TranslatorModel: ObservableObject {
         if let s = pb.string, !s.isEmpty { input = String(s.prefix(2000)); TLHaptic.copy() }
     }
 
+    /// 기록을 누르면 다시 번역하지 않는다. 그때 언어로 돌리고 저장된 결과를 그대로 보여준다.
+    /// 수정 요청·독음·복사는 바로 이어서 쓸 수 있고, 역번역은 누를 때만 가져온다.
     func loadHistory(_ h: HistoryItem) {
-        langLocked = false
+        cancel()
+        if attachedData != nil { removeAttachment() }
+        clearResult()
+        if let l = h.langs {
+            langLocked = true   // 고치다가 자동 감지가 언어를 바꾸지 않게
+            srcLang = l.src
+            tgtLang = l.tgt
+            if !toneAvailable(tone) { tone = "none" }
+        } else {
+            langLocked = false
+        }
         input = h.src
+        let tgt = h.tgt.trimmed
+        guard !tgt.isEmpty else { return }
+        let parsed = TLText.parseInput(h.src)
+        originalText = parsed.body
+        conversation = [
+            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: parsed.body, result: tgt)]]],
+            ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
+        ]
+        result = tgt
+        comment = (h.cmt ?? "").trimmed
+        succeeded = true
     }
 
     func show(_ msg: String) {

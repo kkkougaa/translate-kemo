@@ -59,7 +59,19 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var ts: Double
     /// 고정한 기록 — 웹 판 localStorage 의 pin 과 같은 이름
     var pin: Bool? = nil
+    /// 원래 언어 · 대상 언어 코드, 코멘트 — 기록을 다시 번역하지 않고 그대로 열 때 쓴다 (웹 판과 같은 이름)
+    var sl: String? = nil
+    var tl: String? = nil
+    var cmt: String? = nil
     var id: String { "\(ts)|\(src)" }
+
+    /// 예전 기록엔 언어 코드가 없다. 표시 이름(日本語 등)으로 되찾는다.
+    var langs: (src: String, tgt: String)? {
+        if let s = sl, let t = tl, TLLang.config[t] != nil { return (s, t) }
+        let code: (String) -> String? = { name in TLLang.order.first { TLLang.cfg($0).label == name } }
+        if srcName == "한국어" { return code(tgtName).map { ("ko", $0) } }
+        return code(srcName).map { ($0, $0) }
+    }
 }
 
 struct FbChip: Codable, Hashable, Identifiable {

@@ -131,12 +131,16 @@ final class TLStore: ObservableObject {
     // MARK: 기록
 
     /// 공부 출제 참고·용어집 제안도 여기서 뽑는다. 200개까지.
-    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String) {
+    /// 기록을 누르면 다시 번역하지 않고 이 결과를 그대로 띄운다. 그래서 글을 자르지 않고
+    /// (입력은 2000자까지), 언어 코드와 코멘트도 같이 남긴다.
+    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String, comment: String = "") {
         let cfg = TLLang.cfg(tgtLang)
-        let item = HistoryItem(src: String(src.prefix(200)), tgt: String(tgt.prefix(200)),
+        let cmt = comment.trimmed
+        let item = HistoryItem(src: String(src.prefix(2000)), tgt: String(tgt.prefix(4000)),
                                srcName: srcLang == "ko" ? "한국어" : cfg.label,
                                tgtName: srcLang == "ko" ? cfg.label : "한국어",
-                               ts: Date().timeIntervalSince1970 * 1000)
+                               ts: Date().timeIntervalSince1970 * 1000,
+                               sl: srcLang, tl: tgtLang, cmt: cmt.isEmpty ? nil : String(cmt.prefix(1000)))
         history.insert(item, at: 0)
         if history.count > 200 {
             // 고정한 건 오래돼도 남긴다
