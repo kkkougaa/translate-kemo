@@ -57,7 +57,27 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var srcName: String
     var tgtName: String
     var ts: Double
+    // 아래는 나중에 붙인 칸 — 예전 기록·웹 판 백업엔 없을 수 있다 (이름은 웹 판과 같게)
+    /// 언어 코드 (원문 · 대상)
+    var sl: String? = nil
+    var tl: String? = nil
+    /// 그때 말투·원문 충실
+    var tone: String? = nil
+    var strict: Bool? = nil
+    /// 번역 코멘트
+    var cmt: String? = nil
+    /// 고정 — 200개를 넘어도 남긴다
+    var pin: Bool? = nil
     var id: String { "\(ts)|\(src)" }
+    var pinned: Bool { pin == true }
+
+    /// 언어 코드. 예전 기록엔 없어서 표시 이름(日本語 등)으로 되찾는다.
+    var langs: (src: String, tgt: String)? {
+        if let sl, let tl, TLLang.order.contains(tl) { return (src: sl, tgt: tl) }
+        let code: (String) -> String? = { name in TLLang.order.first { TLLang.cfg($0).label == name } }
+        if srcName == "한국어" { return code(tgtName).map { (src: "ko", tgt: $0) } }
+        return code(srcName).map { (src: $0, tgt: $0) }
+    }
 }
 
 struct FbChip: Codable, Hashable, Identifiable {

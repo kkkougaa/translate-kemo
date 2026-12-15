@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -80,6 +81,15 @@ final class TranslatorModel: ObservableObject {
     var task: Task<Void, Never>?
     var reqSeq = 0
     private var detectTask: Task<Void, Never>?
+    private var draftSink: AnyCancellable?
+
+    init() {
+        restoreDraft()
+        // 무엇이 바뀌든 잠깐 멈추면 쓰던 상태를 저장한다 (앱이 꺼져도 이어서 쓰게)
+        draftSink = objectWillChange
+            .debounce(for: .milliseconds(700), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.saveDraft() }
+    }
 
     var toKO: Bool { srcLang != "ko" }
     var outLang: String { srcLang == "ko" ? tgtLang : "ko" }
@@ -303,7 +313,10 @@ final class TranslatorModel: ObservableObject {
 
                 let split = TLText.splitComment(result)
                 let clean = TLText.cleanForCopy(split.body)
-                if !text.isEmpty { self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang) }
+                if !text.isEmpty {
+                    self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang,
+                                           tone: ctx.tone, strict: ctx.strict, comment: split.comment ?? "")
+                }
                 self.originalText = parsed.body
                 self.conversation = [
                     ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: parsed.body, result: result)]]],
@@ -428,9 +441,75 @@ final class TranslatorModel: ObservableObject {
         if let s = pb.string, !s.isEmpty { input = String(s.prefix(2000)); TLHaptic.copy() }
     }
 
+    /// 기록을 누르면 다시 번역하지 않는다(과금 없음). 그때 언어·말투로 돌리고 저장된 결과를 그대로 띄운다.
+    /// 수정 요청·독음·복사는 바로 이어서 쓸 수 있다.
     func loadHistory(_ h: HistoryItem) {
-        langLocked = false
+        cancel()
+        if attached != nil { removeAttachment() }
+        clearResult()
+        if let L = h.langs {
+            langLocked = true   // 고치다가 자동 감지가 언어를 바꾸지 않게
+            srcLang = L.src
+            tgtLang = L.tgt
+        } else {
+            langLocked = false
+        }
+        if let t = h.tone { tone = toneAvailable(t) ? t : "none" }
+        else if !toneAvailable(tone) { tone = "none" }
+        if let s = h.strict { strict = s }
         input = h.src
+        guard !h.tgt.trimmed.isEmpty else { return }
+        showSaved(result: h.tgt, comment: h.cmt ?? "", source: h.src)
+    }
+
+    /// 저장해 둔 결과를 번역이 막 끝난 것처럼 띄운다 (피드백 대화도 이어진다)
+    private func showSaved(result r: String, comment c: String, source: String) {
+        let body = TLText.parseInput(source).body
+        originalText = body
+        conversation = [
+            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: body, result: r)]]],
+            ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
+        ]
+        result = r
+        comment = c
+        succeeded = true
+    }
+
+    // MARK: 쓰던 상태 저장
+
+    private struct Draft: Codable {
+        var input = "", srcLang = "ko", tgtLang = "ja", userTgt = "ja"
+        var langLocked = false
+        var tone = "none", strict = true, extraOn = false, extraText = ""
+        var result = "", comment = ""
+    }
+    private static let draftKey = "tl.draft"
+
+    /// 입력·언어·옵션과 다 끝난 번역 결과. 번역 중이거나 사진 결과면 결과는 빼고 입력만.
+    func saveDraft() {
+        let keep = succeeded && !busy && mode == .translate && attached == nil && !result.isEmpty
+        let dft = Draft(input: input, srcLang: srcLang, tgtLang: tgtLang, userTgt: userTgt, langLocked: langLocked,
+                        tone: tone, strict: strict, extraOn: extraOn, extraText: extraText,
+                        result: keep ? result : "", comment: keep ? comment : "")
+        let d = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(dft) { d.set(data, forKey: Self.draftKey) }
+    }
+
+    private func restoreDraft() {
+        guard let data = UserDefaults.standard.data(forKey: Self.draftKey),
+              let dft = try? JSONDecoder().decode(Draft.self, from: data) else { return }
+        let ok: (String) -> Bool = { TLLang.order.contains($0) }
+        srcLang = dft.srcLang == "ko" || ok(dft.srcLang) ? dft.srcLang : "ko"
+        tgtLang = ok(dft.tgtLang) ? dft.tgtLang : "ja"
+        userTgt = ok(dft.userTgt) ? dft.userTgt : tgtLang
+        langLocked = dft.langLocked
+        strict = dft.strict
+        extraOn = dft.extraOn
+        extraText = dft.extraText
+        tone = toneAvailable(dft.tone) ? dft.tone : "none"
+        input = dft.input
+        detectTask?.cancel()   // 되살린 언어를 감지가 뒤집지 않게
+        if !dft.result.isEmpty { showSaved(result: dft.result, comment: dft.comment, source: dft.input) }
     }
 
     func show(_ msg: String) {

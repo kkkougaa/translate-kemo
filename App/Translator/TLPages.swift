@@ -171,6 +171,7 @@ struct TLHistoryPage: View {
     @ObservedObject var store = TLStore.shared
     let onPick: (HistoryItem) -> Void
     @State private var askClear = false
+    @State private var query = ""
 
     private static let fmt: DateFormatter = {
         let f = DateFormatter()
@@ -179,36 +180,31 @@ struct TLHistoryPage: View {
         return f
     }()
 
+    /// 원문·번역 어디에 있든 찾는다
+    private var shown: [HistoryItem] {
+        let q = query.trimmed
+        guard !q.isEmpty else { return store.history }
+        return store.history.filter { $0.src.localizedCaseInsensitiveContains(q) || $0.tgt.localizedCaseInsensitiveContains(q) }
+    }
+    private var pinned: [HistoryItem] { shown.filter(\.pinned) }
+    private var rest: [HistoryItem] { shown.filter { !$0.pinned } }
+
     var body: some View {
         List {
             if store.history.isEmpty {
-                Text("아직 번역 기록이 없어요")
-                    .foregroundStyle(Color.tlText3)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                    .listRowBackground(Color.clear)
+                empty("아직 번역 기록이 없어요")
+            } else if shown.isEmpty {
+                empty("'\(query.trimmed)' 이(가) 든 기록이 없어요")
             }
-            ForEach(store.history) { h in
-                Button { Haptics.light(); onPick(h) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 7) {
-                            Text("\(h.srcName) → \(h.tgtName)")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.tlAccentDark)
-                            Text(Self.fmt.string(from: Date(timeIntervalSince1970: h.ts / 1000)))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.tlText3)
-                        }
-                        Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
-                        Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
-                    }
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            if !pinned.isEmpty {
+                Section("고정") { ForEach(pinned) { row($0) } }
+            }
+            if !rest.isEmpty {
+                Section(pinned.isEmpty ? "" : "기록") { ForEach(rest) { row($0) } }
             }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "원문·번역 찾기")
+        .animation(.snappy(duration: 0.25), value: store.history)
         .navigationTitle("번역 기록")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -219,6 +215,54 @@ struct TLHistoryPage: View {
         }
         .confirmationDialog("번역 기록을 모두 지울까요?", isPresented: $askClear, titleVisibility: .visible) {
             Button("전체 삭제", role: .destructive) { store.clearHistory() }
+        }
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(Color.tlText3)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+            .listRowBackground(Color.clear)
+    }
+
+    private func row(_ h: HistoryItem) -> some View {
+        Button { Haptics.light(); onPick(h) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    if h.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.tlAccentDark)
+                    }
+                    Text("\(h.srcName) → \(h.tgtName)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.tlAccentDark)
+                    Text(Self.fmt.string(from: Date(timeIntervalSince1970: h.ts / 1000)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.tlText3)
+                }
+                Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
+                Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) { store.deleteHistory(h) } label: { Label("삭제", systemImage: "trash") }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { Haptics.light(); store.togglePin(h) } label: {
+                Label(h.pinned ? "고정 풀기" : "고정", systemImage: h.pinned ? "pin.slash" : "pin")
+            }
+            .tint(.tlAccent)
+        }
+        .contextMenu {
+            Button { store.togglePin(h) } label: { Label(h.pinned ? "고정 풀기" : "고정", systemImage: h.pinned ? "pin.slash" : "pin") }
+            Button { UIPasteboard.general.string = h.tgt } label: { Label("번역 복사", systemImage: "doc.on.doc") }
+            Button(role: .destructive) { store.deleteHistory(h) } label: { Label("삭제", systemImage: "trash") }
         }
     }
 }

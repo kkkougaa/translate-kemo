@@ -33,6 +33,7 @@ struct TranslatorView: View {
     @AppStorage("tl.result_size") private var rsize = TLResultSize.md.rawValue
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var pillNS
     @ObservedObject private var audio = TLAudio.shared
     @ObservedObject private var dictation = TLDictation.shared
@@ -84,6 +85,8 @@ struct TranslatorView: View {
         .sheet(item: $drawerSheet) { r in drawerPage(r) }
         .tint(.tlAccent)
         .task { TLShare.publish() }
+        // 앱을 내리는 순간에도 쓰던 글을 저장한다 (자동 저장은 잠깐 멈춰야 돈다)
+        .onChange(of: scenePhase) { _, p in if p != .active { m.saveDraft() } }
     }
 
     /// 탭 화면 하나 — 처음 열 때 만들고, 아래 바 높이만큼 내용을 띄운다
