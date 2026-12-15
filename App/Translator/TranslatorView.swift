@@ -26,7 +26,6 @@ struct TranslatorView: View {
     @State private var fbText = ""
     @FocusState private var focus: Field?
     @AppStorage("tl.result_size") private var rsize = TLResultSize.md.rawValue
-    @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var pillNS
     @ObservedObject private var audio = TLAudio.shared
@@ -903,10 +902,9 @@ struct TranslatorView: View {
             .background(Color.tlFill, in: Capsule())
     }
 
-    /// 복사 · 읽기 · 공유 · 다시 읽기, 오른쪽에 원문+번역과 더 보기(LINE · X)
+    /// 읽기 · 공유 · 다시 읽기, 오른쪽에 원문+번역 복사와 번역만 복사
     private var resultFooter: some View {
         HStack(spacing: 2) {
-            actIcon("doc.on.doc", "복사") { m.copyResult() }
             Button { m.toggleTTS() } label: {
                 Group {
                     if m.ttsLoading { ProgressView().controlSize(.small) }
@@ -935,25 +933,10 @@ struct TranslatorView: View {
                 .transition(.opacity)
             }
             Spacer(minLength: 4)
-            Button { m.copyBoth() } label: {
-                Text("원문+번역 복사")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(Color.tlFill, in: Capsule())
+            HStack(spacing: 6) {
+                copyPill("원문+번역") { m.copyBoth() }
+                copyPill("복사") { m.copyResult() }
             }
-            .buttonStyle(.plain)
-            .tapHaptic()
-            .disabled(m.result.isEmpty)
-            Menu {
-                Button { openChat("line://") } label: { Label("복사하고 LINE 열기", systemImage: "message") }
-                Button { openChat("twitter://") } label: { Label("복사하고 X 열기", systemImage: "at") }
-            } label: {
-                Image(systemName: "ellipsis").modifier(TLActIconStyle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("더 보기")
         }
         .padding(.horizontal, 8)
         .padding(.top, 4)
@@ -961,20 +944,18 @@ struct TranslatorView: View {
         .animation(.easeOut(duration: 0.2), value: m.showBackTranslation)
     }
 
-    private func actIcon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    private func copyPill(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).modifier(TLActIconStyle())
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Color.tlFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .tapHaptic()
         .disabled(m.result.isEmpty)
-        .accessibilityLabel(label)
-    }
-
-    /// 복사한 뒤 바로 대화하러 넘어간다
-    private func openChat(_ url: String) {
-        if !m.result.isEmpty { UIPasteboard.general.string = TLText.cleanForCopy(m.result) }
-        if let u = URL(string: url) { openURL(u) }
     }
 
     // MARK: 피드백
