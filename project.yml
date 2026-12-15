@@ -7,6 +7,10 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
+packages:
+  # 키보드 엔진 (iikb 에서 옮겨 옴). 키보드 확장만 쓴다
+  KeyboardModules:
+    path: Vendor/KeyboardModules
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -37,6 +41,9 @@ targets:
         embed: true
         codeSign: false
       - target: TranslateKemoTranslate
+        embed: true
+        codeSign: false
+      - target: TranslateKemoKeyboard
         embed: true
         codeSign: false
     info:
@@ -159,6 +166,45 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"
 
+  # 키보드 확장 — iikb 엔진(누르는 위치 학습 + 자동 수정). 0단계는 영어 자판 그대로.
+  # 엔진이 iOS 26 이상이라 이 확장만 26 부터 (앱은 17 그대로, 낮은 기기에선 키보드만 안 보인다)
+  TranslateKemoKeyboard:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: KeyboardExtension
+    dependencies:
+      - package: KeyboardModules
+        product: KeyboardCore
+      - package: KeyboardModules
+        product: KeyboardEnglish
+      - package: KeyboardModules
+        product: KeyboardUI
+    info:
+      path: KeyboardExtension/Info.plist
+      properties:
+        CFBundleDisplayName: translate-kemo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            # 번역 버튼이 Gemini 를 부르려면 '전체 접근 허용'이 필요하다
+            RequestsOpenAccess: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kouga.kemotranslate.keyboard
+        PRODUCT_NAME: TranslateKemoKeyboard
+        CODE_SIGN_ENTITLEMENTS: KeyboardExtension/TranslateKemoKeyboard.entitlements
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+
 schemes:
   TranslateKemo:
     build:
@@ -167,6 +213,7 @@ schemes:
         TranslateKemoBroadcast: all
         TranslateKemoShare: all
         TranslateKemoTranslate: all
+        TranslateKemoKeyboard: all
     run:
       config: Debug
     archive:
