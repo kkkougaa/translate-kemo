@@ -35,7 +35,7 @@ struct TLKeyboardPage: View {
             } header: {
                 Text("모양")
             } footer: {
-                Text("바꾸는 동안 위에 키보드 미리보기가 같이 바뀌어요. 글꼴은 설정 → 모양 → 글꼴에서 바꿔요.")
+                Text("진짜 키보드를 띄워 둔 채로 바꿔 볼 수 있어요. 글꼴은 설정 → 모양 → 글꼴에서 바꿔요.")
             }
 
             Section {
@@ -129,7 +129,7 @@ struct TLKeyboardPage: View {
         }
         .tint(.tlAccent)
         .navigationTitle("키보드")
-        .onChange(of: preferences) { $0.save() }
+        .onChange(of: preferences) { $0.save(); KeyboardLive.bump() }
         .onAppear { keyboardStale = KeyboardSaved.isStale }
         .onChange(of: scenePhase) { if $0 == .active { keyboardStale = KeyboardSaved.isStale } }
     }
@@ -140,19 +140,28 @@ struct TLKeyboardPage: View {
         .joined(separator: "\n\n")
 }
 
-// MARK: 모양 (미리보기)
+// MARK: 모양 (진짜 키보드로 미리보기)
 
-/// 슬라이더를 움직이면 위의 키보드 그림이 바로 따라 바뀐다. 그림은 키보드와 같은 치수 계산을 쓴다.
+/// 위 칸을 누르면 진짜 translate-kemo 키보드가 뜬다. 슬라이더를 움직이면 키보드가 0.3초 안에 다시 그려진다
+/// (KeyboardLive). 설정 목록은 키보드에 가리지 않게 키보드 위까지 올려 볼 수 있다.
 struct TLKeyboardShapePage: View {
     @State private var shape = KeyShape.load()
-    @State private var hints = LanguagePreferences.load().hints
-    @State private var translate = LanguagePreferences.load().translateButton
+    @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            TLKeyboardPreview(shape: shape, hints: hints, translateButton: translate)
-                .padding(.vertical, 10)
-                .background(Color(UIColor.systemGroupedBackground))
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("여기를 누르면 키보드가 떠요", text: $text, axis: .vertical)
+                    .lineLimit(1...3)
+                    .focused($focused)
+                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text("다른 키보드가 뜨면 🌐 를 눌러 translate-kemo 로 바꿔요. 바꾸는 대로 키보드가 바로 바뀌어요.")
+                    .font(.tl(size: 12)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(Color(UIColor.systemGroupedBackground))
             Form {
                 Section {
                     ForEach(KeyShape.settings, id: \.key) { setting in
@@ -168,6 +177,7 @@ struct TLKeyboardShapePage: View {
                             Slider(value: Binding(get: { shape[keyPath: setting.path] }, set: {
                                 shape[keyPath: setting.path] = $0
                                 LanguagePreferences.defaults?.set($0, forKey: setting.key)
+                                KeyboardLive.bump()
                             }), in: lo...hi, step: step)
                         }
                     }
@@ -181,133 +191,25 @@ struct TLKeyboardShapePage: View {
                         Slider(value: Binding(get: { shape.hue.map { $0 / 10 + 1 } ?? 0 }, set: {
                             shape.hue = $0 < 0.5 ? nil : ($0.rounded() - 1) * 10
                             LanguagePreferences.defaults?.set(shape.hue ?? -1, forKey: KeyShape.hueKey)
+                            KeyboardLive.bump()
                         }), in: 0...36, step: 1)
                     }
-                    Button("모양 기본값으로") { KeyShape.reset(); shape = KeyShape() }
-                } footer: {
-                    Text("키보드를 다음에 열 때 바뀌어요.")
+                    Button("모양 기본값으로") { KeyShape.reset(); shape = KeyShape(); KeyboardLive.bump() }
                 }
             }
+            // 키보드가 떠 있어도 목록을 끝까지 키보드 위로 올려 볼 수 있게, 스크롤해도 키보드는 안 내린다
+            .scrollDismissesKeyboard(.never)
+            .contentMargins(.bottom, 60, for: .scrollContent)
         }
         .tint(.tlAccent)
         .navigationTitle("키보드 모양")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focused = true } }
     }
 
     private static let names = ["kbHeight": "키 높이", "kbBottom": "아래 여백", "kbGap": "키 간격", "kbRowGap": "줄 간격",
                                 "kbRadius": "모서리", "kbSideKeys": "Shift·삭제 키 폭", "kbFontScale": "글자 크기"]
     private static let ratio: Set = ["kbHeight", "kbSideKeys", "kbFontScale"]
-}
-
-/// 키보드 그림. 치수는 KeyboardViewController 와 같다 (키 높이 127/3, 여백 20/3, 아래 줄은 11/3 짧게, 막대 36).
-struct TLKeyboardPreview: View {
-    let shape: KeyShape
-    var hints = true
-    var translateButton = true
-
-    private let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3, clipped: CGFloat = 11 / 3, bar: CGFloat = 36
-    private static let jamo: [Character: String] = [
-        "q": "ㅂ", "w": "ㅈ", "e": "ㄷ", "r": "ㄱ", "t": "ㅅ", "y": "ㅛ", "u": "ㅕ", "i": "ㅑ", "o": "ㅐ", "p": "ㅔ",
-        "a": "ㅁ", "s": "ㄴ", "d": "ㅇ", "f": "ㄹ", "g": "ㅎ", "h": "ㅗ", "j": "ㅓ", "k": "ㅏ", "l": "ㅣ",
-        "z": "ㅋ", "x": "ㅌ", "c": "ㅊ", "v": "ㅍ", "b": "ㅠ", "n": "ㅜ", "m": "ㅡ",
-    ]
-
-    private var kh: CGFloat { keyHeight * shape.height }
-    private var totalHeight: CGFloat { bar + kh * 4 - clipped + shape.rowGap * 3 + shape.bottom }
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let colors = shape.colors()
-            VStack(spacing: 0) {
-                barRow
-                    .frame(height: bar)
-                    .padding(.horizontal, margin)
-                VStack(spacing: shape.rowGap) {
-                    letters("qwertyuiop", w, colors.key)
-                    letters("asdfghjkl", w, colors.key)
-                    HStack(spacing: 0) {
-                        function("shift", units: shape.sideKeys, w, colors.key)
-                        Spacer(minLength: 0)
-                        letters("zxcvbnm", w, colors.key)
-                        Spacer(minLength: 0)
-                        function("delete.left", units: shape.sideKeys, w, colors.key)
-                    }
-                    .padding(.horizontal, margin)
-                    HStack(spacing: shape.gap) {
-                        key(units: 1.25, w, colors.key, height: kh - clipped) { Text("123").font(font(16)) }
-                        key(units: 1.25, w, colors.key, height: kh - clipped) { Text("한あA").font(font(14)) }
-                        key(units: 4.5, w, colors.key, height: kh - clipped) { EmptyView() }
-                        key(units: 1, w, colors.key, height: kh - clipped) { Text(".").font(font(22)) }
-                        key(units: 2, w, colors.key, height: kh - clipped) { Text("return").font(font(16)) }
-                    }
-                }
-                .padding(.bottom, shape.bottom)
-            }
-            .frame(width: w, height: totalHeight)
-            .background(Color(uiColor: colors.background ?? Self.systemKeyboard))
-        }
-        .frame(height: totalHeight)
-        .animation(.snappy(duration: 0.2), value: shape)
-    }
-
-    private static let systemKeyboard = UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.82, green: 0.83, blue: 0.86, alpha: 1) }
-
-    private func font(_ size: CGFloat) -> Font { .tl(size: size * shape.fontScale) }
-
-    private var barRow: some View {
-        HStack(spacing: 6) {
-            if translateButton {
-                Image(systemName: "translate")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.tlAccent)
-                    .frame(width: 40, height: 30)
-                    .background(Color(uiColor: shape.colors().key), in: RoundedRectangle(cornerRadius: 8))
-                    .shadow(color: .black.opacity(0.18), radius: 0, y: 1)
-            }
-            ForEach(["안녕", "안녕하세요", "안녕히"], id: \.self) { word in
-                Text(word).font(.tl(size: 17)).frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    /// units 칸짜리 키의 폭: 열 칸이 여백 안쪽을 꽉 채운다
-    private func width(_ units: CGFloat, _ w: CGFloat) -> CGFloat {
-        (w - 2 * margin + shape.gap) * units / 10 - shape.gap
-    }
-
-    private func letters(_ row: String, _ w: CGFloat, _ color: UIColor) -> some View {
-        HStack(spacing: shape.gap) {
-            ForEach(Array(row), id: \.self) { letter in
-                key(units: 1, w, color, height: kh) {
-                    ZStack(alignment: .topLeading) {
-                        Text(Self.jamo[letter] ?? String(letter))
-                            .font(font(23))
-                            .padding(.top, 8)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        if hints {
-                            Text(String(letter)).font(font(10)).foregroundStyle(.secondary)
-                                .padding(.top, 2).padding(.leading, 4)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func function(_ symbol: String, units: CGFloat, _ w: CGFloat, _ color: UIColor) -> some View {
-        key(units: units, w, color, height: kh) { Image(systemName: symbol).font(.system(size: 18)) }
-    }
-
-    private func key<C: View>(units: CGFloat, _ w: CGFloat, _ color: UIColor, height: CGFloat,
-                              @ViewBuilder _ content: () -> C) -> some View {
-        content()
-            .foregroundStyle(.primary)
-            .frame(width: max(width(units, w), 1), height: max(height, 1))
-            .background(Color(uiColor: color), in: RoundedRectangle(cornerRadius: shape.radius, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 0, y: 1)
-    }
 }
 
 // MARK: 텍스트 단축어

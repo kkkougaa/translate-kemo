@@ -218,6 +218,21 @@ final class KeyboardViewController: UIInputViewController {
             applySensitive()
             DispatchQueue.global(qos: .userInitiated).async { KoreanModel.warmUp() }
         }
+        buildIfNeeded()
+        Self.shortcuts = Dictionary(Shortcuts.load().map { ($0.keys, $0.phrase) }, uniquingKeysWith: { a, _ in a })
+        TouchCalibration.resetIfShiftChanged(KeyStack.touchShift.dy) // old samples were residuals of a different shift
+        calibration = TouchCalibration()
+        checkSensitive()
+        forgetTouches()
+        if Self.lexicon == nil { requestSupplementaryLexicon { Self.lexicon = $0.entries } }
+        switchKey?.configuration?.attributedTitle = Self.functionTitle(current.switchLabel)
+        updateSymbolKeys() // 영문 보조 글자 켜고 끄기
+        translateButton?.isHidden = !current.translateButton
+        closeTranslation()
+        afterAppear(current)
+    }
+
+    private func buildIfNeeded() {
         if keyStack == nil {
             Self.scale = currentScale
             shape = KeyShape.load()
@@ -229,16 +244,9 @@ final class KeyboardViewController: UIInputViewController {
             view.backgroundColor = colors.background ?? UIColor(white: 0, alpha: 0.002)
             buildKeys()
         }
-        Self.shortcuts = Dictionary(Shortcuts.load().map { ($0.keys, $0.phrase) }, uniquingKeysWith: { a, _ in a })
-        TouchCalibration.resetIfShiftChanged(KeyStack.touchShift.dy) // old samples were residuals of a different shift
-        calibration = TouchCalibration()
-        checkSensitive()
-        forgetTouches()
-        if Self.lexicon == nil { requestSupplementaryLexicon { Self.lexicon = $0.entries } }
-        switchKey?.configuration?.attributedTitle = Self.functionTitle(current.switchLabel)
-        updateSymbolKeys() // 영문 보조 글자 켜고 끄기
-        translateButton?.isHidden = !current.translateButton
-        closeTranslation()
+    }
+
+    private func afterAppear(_ current: LanguagePreferences) {
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
         if !counted { counted = true; Self.alive += 1 }
@@ -262,6 +270,36 @@ final class KeyboardViewController: UIInputViewController {
         // Their hold on touch ends too: space types on release, and came only with the next key.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false; $0.delaysTouchesEnded = false }
         if haptics, hasFullAccess { Self.haptic.prepare() }
+        // 앱의 키보드 설정 화면에서 바꾸는 걸 바로 보여 준다 (설정이 바뀔 때 앱이 KeyboardLive 를 올린다)
+        liveStamp = KeyboardLive.stamp
+        liveTimer?.invalidate()
+        liveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.checkLive() }
+    }
+
+    private var liveTimer: Timer?
+    private var liveStamp: Double = 0
+
+    private func checkLive() {
+        let stamp = KeyboardLive.stamp
+        guard stamp != liveStamp, translationHost == nil else { return }
+        liveStamp = stamp
+        if var p = Self.preferences {
+            let n = LanguagePreferences.load()
+            (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
+            Self.preferences = p
+        }
+        sound = KeyFeedback.sound
+        haptics = KeyFeedback.haptics
+        session.commit(client: client)
+        dropKeys()
+        buildIfNeeded()
+        if let p = Self.preferences {
+            switchKey?.configuration?.attributedTitle = Self.functionTitle(p.switchLabel)
+            translateButton?.isHidden = !p.translateButton
+        }
+        updateSymbolKeys()
+        updateOffsets()
+        refreshCandidates()
     }
 
     /// No nearby keys or learning where what's typed is private (passwords, codes, cards); a
@@ -318,6 +356,8 @@ final class KeyboardViewController: UIInputViewController {
     #endif
 
     override func viewWillDisappear(_ animated: Bool) {
+        liveTimer?.invalidate()
+        liveTimer = nil
         repeating?.cancel()
         repeating = nil
         popup.isHidden = true

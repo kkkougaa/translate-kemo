@@ -148,3 +148,11 @@ enum KeyboardSaved {
         return since > 0 && now - since > staleDays * 86400
     }
 }
+
+/// 앱의 키보드 설정이 바뀐 때 (앱 그룹 "kbLiveStamp"). 떠 있는 키보드가 0.3초마다 보고 다시 그린다:
+/// 설정 화면에서 진짜 키보드를 띄워 둔 채 슬라이더를 움직이면 바로 바뀐다.
+enum KeyboardLive {
+    static let key = "kbLiveStamp"
+    static var stamp: Double { LanguagePreferences.defaults?.double(forKey: key) ?? 0 }
+    static func bump() { LanguagePreferences.defaults?.set(Date().timeIntervalSince1970, forKey: key) }
+}

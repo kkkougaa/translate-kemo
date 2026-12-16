@@ -29,7 +29,6 @@ final class TLPlamo: ObservableObject {
         var url: URL { URL(string: "https://huggingface.co/pfnet/plamo-3-translate-\(size)-GGUF/resolve/main/\(file)")! }
     }
     static let presets = [
-        Preset(size: "2b", bytes: 1_810_000_000, note: "추천 · 번역이 더 좋아요"),
         Preset(size: "0.8b", bytes: 570_000_000, note: "가볍고 빨라요"),
     ]
 
