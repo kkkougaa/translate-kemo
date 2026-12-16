@@ -48,6 +48,7 @@ struct TLKeyboardPage: View {
                 Toggle("추천 바에 AI 버튼 (맞춤법)", isOn: $preferences.aiButton)
                 Toggle("번역·AI 창을 키 위로 올려 띄우기", isOn: $preferences.panelAbove)
                 Toggle("키보드 바탕색 고정 (앱마다 안 바뀌게)", isOn: $preferences.solidBackground)
+                Toggle("공식 키보드 다녀온 뒤 위 여백 줄이기 (실험)", isOn: $preferences.heightNudge)
                 Toggle("키 왼쪽 위에 영문 글자", isOn: $preferences.hints)
                 if preferences.hints {
                     Picker("영문 글자 진하기", selection: $hintStyle) {

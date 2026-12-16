@@ -51,6 +51,9 @@ struct LanguagePreferences: Equatable {
     var panelAbove = true
     /// 기본 테마에서도 키보드 바탕을 불투명하게 (앱마다 유리판 색이 비쳐 바뀌지 않게)
     var solidBackground = true
+    /// 실험: 뜬 직후 높이를 1pt 바꿨다 되돌려 iOS 가 키보드 틀을 다시 재게 한다 (공식 키보드를 다녀오면
+    /// 그 키보드의 윗줄 높이가 남아 위에 빈 여백이 생기는 iOS 버그 FB21449121 를 지워 보려고)
+    var heightNudge = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -59,7 +62,7 @@ struct LanguagePreferences: Equatable {
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
         ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
-        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory), ("kbPanelAbove", \.panelAbove), ("kbSolidBg", \.solidBackground),
+        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory), ("kbPanelAbove", \.panelAbove), ("kbSolidBg", \.solidBackground), ("kbHeightNudge", \.heightNudge),
     ]
 
     /// The usual setups: who you talk to decides the pair.

@@ -423,6 +423,25 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// 실험 (설정에서 끌 수 있다): 공식 키보드에서 넘어오면 iOS 가 그 키보드의 윗줄 높이를 남겨 둬서
+    /// 위에 빈 여백이 생긴다 (우리 쪽에선 안 보인다). 뜬 직후 높이를 1pt 바꿨다 되돌려 iOS 가 키보드 틀을
+    /// 다시 계산하게 해 본다.
+    private func nudgeHeight() {
+        guard LanguagePreferences.load().heightNudge, let h = contentHeight else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, h.isActive else { return }
+            h.constant += 1
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, h.isActive else { return }
+                h.constant -= 1
+                view.setNeedsLayout()
+                view.layoutIfNeeded()
+            }
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Their hold on touch ends too: space types on release, and came only with the next key.
@@ -436,6 +455,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         if haptics, hasFullAccess { Self.haptic.prepare() }
         warmUp()
+        nudgeHeight()
         // 앱의 키보드 설정 화면에서 바꾸는 걸 바로 보여 준다 (설정이 바뀔 때 앱이 KeyboardLive 를 올린다)
         liveStamp = KeyboardLive.stamp
         loadCalibration()
