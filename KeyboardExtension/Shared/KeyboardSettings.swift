@@ -5,7 +5,7 @@ import UIKit
 /// and a hue for the keys (nil: the system keyboard's grays).
 /// ponytail: no curved rows (Android's kbArc); add with a manual layout if asked for.
 struct KeyShape: Equatable {
-    var height = 1.0, bottom = 0.0, gap = 6.0, rowGap = 54 - 127 / 3.0, radius = 6.0, sideKeys = 1.3
+    var height = 1.0, bottom = 0.0, gap = 6.0, rowGap = 54 - 127 / 3.0, radius = 6.0, sideKeys = 1.3, fontScale = 1.0
     var hue: Double?
 
     /// Settings key, (min, max, step), its path, in the order the app lists them.
@@ -13,6 +13,7 @@ struct KeyShape: Equatable {
         ("kbHeight", (0.8, 1.3, 0.05), \.height), ("kbBottom", (0, 48, 2), \.bottom),
         ("kbGap", (2, 12, 1), \.gap), ("kbRowGap", (4, 20, 1), \.rowGap),
         ("kbRadius", (0, 20, 1), \.radius), ("kbSideKeys", (1, 1.5, 0.05), \.sideKeys),
+        ("kbFontScale", (0.8, 1.3, 0.05), \.fontScale),
     ]
     static let hueKey = "kbHue"
 

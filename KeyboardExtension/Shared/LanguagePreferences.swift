@@ -34,12 +34,19 @@ struct LanguagePreferences: Equatable {
     var nearbyKeys = true
     var adaptToTouch = true
     var swipeSymbols = true
+    /// translate-kemo 에서 더한 것: 키 왼쪽 위 영문, 누를 때 풍선, 스페이스 두 번 → 마침표, 추천 바의 번역 버튼
+    var hints = true
+    var popup = true
+    var doubleSpacePeriod = true
+    var translateButton = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
         ("suggestions", \.suggestions), ("autocorrect", \.autocorrect),
         ("touchCorrection", \.touchCorrection), ("nextWords", \.nextWords),
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
+        ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
+        ("kbTranslate", \.translateButton),
     ]
 
     /// The usual setups: who you talk to decides the pair.

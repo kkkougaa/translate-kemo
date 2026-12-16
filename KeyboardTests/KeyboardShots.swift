@@ -5,9 +5,9 @@ import UIKit
 /// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
 /// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
 final class KeyboardShots: XCTestCase {
-    private func render(_ name: String, dark: Bool = false, typing: String? = nil) throws -> KeyboardViewController {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 237))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 340 : 237))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
         window.rootViewController = keyboard
@@ -22,10 +22,20 @@ final class KeyboardShots: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             keyboard.view.layoutIfNeeded()
         }
+        if translate {
+            // 추천 바 왼쪽 번역 버튼 → 키보드 자리에 번역 카드 (테스트엔 전체 접근이 없어 안내가 뜬다)
+            let button = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "번역" }
+            XCTAssertNotNil(button, "추천 바에 번역 버튼이 있어야 한다")
+            button?.sendActions(for: .touchUpInside)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            keyboard.view.layoutIfNeeded()
+        }
         if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { window.layer.render(in: $0.cgContext) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
         }
@@ -37,6 +47,8 @@ final class KeyboardShots: XCTestCase {
         _ = try render("2-dark", dark: true)
         _ = try render("3-typing", typing: "dkssud")
         _ = try render("4-typing-dark", dark: true, typing: "rkatkgkqslek")
+        _ = try render("5-translate", typing: "dkssud", translate: true)
+        _ = try render("6-translate-dark", dark: true, translate: true)
     }
 
     /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).

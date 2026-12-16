@@ -471,6 +471,7 @@ struct TLSettingsPage: View {
             Section {
                 row("캐릭터", "person.crop.circle.fill", Color(red: 0.91, green: 0.36, blue: 0.6)) { characterPage }
                 row("모양", "paintpalette.fill", Color(tlHex: TLStore.defaultBarTint) ?? .red) { lookPage }
+                row("키보드", "keyboard.fill", Color(red: 0.2, green: 0.6, blue: 0.86)) { TLKeyboardPage() }
             }
             Section {
                 row("데이터", "externaldrive.fill", Color(white: 0.55)) { dataPage }

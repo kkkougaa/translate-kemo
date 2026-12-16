@@ -68,6 +68,14 @@ final class TLActionModel: ObservableObject {
 
     func setEmpty() { empty = true }
 
+    /// 번역은 못 하지만 글과 함께 알릴 것 (키보드에 전체 접근 허용이 없을 때)
+    func setNotice(_ t: String, _ msg: String) {
+        source = String(t.trimmed.prefix(4000))
+        empty = false
+        detect()
+        error = msg
+    }
+
     /// 본 앱의 자동 감지와 같다. 한국어면 마지막에 고른 언어로, 외국어면 한국어로.
     private func detect() {
         switch TLText.detectInputLang(source) {
@@ -253,6 +261,8 @@ struct TLActionView: View {
     var embedded = false
     /// 원문 자리에 바꿔 넣을 수 있나 (시스템 시트가 알려 준다)
     var canReplace = true
+    /// 키보드 안에 띄울 때 — 글 칸에 칠 수 없으니 답장을 숨기고 키는 붙여 넣기로
+    var inKeyboard = false
     @State private var shown = false
     @State private var srcOpen = false
     @State private var replyOpen = false
@@ -330,12 +340,12 @@ struct TLActionView: View {
                         .foregroundStyle(Color.taRed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if m.needKey { keyField }
+                if m.needKey { if inKeyboard { pasteKey } else { keyField } }
                 if replyOpen {
                     replyArea
                 } else {
                     footer
-                    if m.canReply { replyStart }
+                    if m.canReply && !inKeyboard { replyStart }
                 }
                 if embedded, let t = m.toast {
                     Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.taText2)
@@ -574,6 +584,22 @@ struct TLActionView: View {
             .disabled(m.keyInput.trimmed.isEmpty)
             .opacity(m.keyInput.trimmed.isEmpty ? 0.5 : 1)
         }
+    }
+
+    /// 키보드에선 SecureField 에 칠 수 없다: 복사해 둔 키를 붙여 넣는다
+    private var pasteKey: some View {
+        Button {
+            m.keyInput = UIPasteboard.general.string ?? ""
+            m.saveKey()
+        } label: {
+            Label("복사해 둔 Gemini API 키 붙여 넣기", systemImage: "doc.on.clipboard")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(Color.taAccent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var footer: some View {

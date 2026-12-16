@@ -105,8 +105,10 @@ final class KeyboardViewController: UIInputViewController {
     /// translate-kemo: 키 글씨는 앱 설정에서 고른 글꼴 (기본 Pretendard, Shared/TLFont.swift).
     /// Pretendard 파일은 확장 번들(테스트에선 테스트 번들)의 Fonts/ 에 있다.
     private static func font(_ size: CGFloat) -> UIFont {
-        TLFont.uiFont(size * scale, bundle: Bundle(for: KeyboardViewController.self))
+        TLFont.uiFont(size * scale * fontScale, bundle: Bundle(for: KeyboardViewController.self))
     }
+    /// 설정의 키 글자 크기 (KeyShape.fontScale)
+    private static var fontScale: CGFloat = 1
     private var currentScale: CGFloat {
         traitCollection.userInterfaceIdiom == .pad && traitCollection.horizontalSizeClass == .regular ? 1.3 : 1
     }
@@ -155,7 +157,16 @@ final class KeyboardViewController: UIInputViewController {
         let bar = UIStackView(arrangedSubviews: [candidates, VoiceBar(controller: self)])
         bar.spacing = 6
         #else
-        let bar = candidates
+        // translate-kemo: 추천 바 왼쪽 끝에 번역 버튼
+        let translate = makeTranslateButton()
+        let bar = UIStackView(arrangedSubviews: [translate, candidates])
+        bar.spacing = 6
+        bar.alignment = .center
+        NSLayoutConstraint.activate([
+            translate.widthAnchor.constraint(equalToConstant: 40 * Self.scale),
+            translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
+            candidates.heightAnchor.constraint(equalTo: bar.heightAnchor),
+        ])
         #endif
         // The third row's letters line up under the others; shift and delete take what's left.
         var views: [UIView] = [bar, makeRow(rows[0]), makeRow(rows[1])]
@@ -210,6 +221,7 @@ final class KeyboardViewController: UIInputViewController {
         if keyStack == nil {
             Self.scale = currentScale
             shape = KeyShape.load()
+            Self.fontScale = shape.fontScale
             let colors = shape.colors()
             (Self.keyColor, Self.pressedKeyColor) = (colors.key, colors.pressed)
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
@@ -224,6 +236,9 @@ final class KeyboardViewController: UIInputViewController {
         forgetTouches()
         if Self.lexicon == nil { requestSupplementaryLexicon { Self.lexicon = $0.entries } }
         switchKey?.configuration?.attributedTitle = Self.functionTitle(current.switchLabel)
+        updateSymbolKeys() // 영문 보조 글자 켜고 끄기
+        translateButton?.isHidden = !current.translateButton
+        closeTranslation()
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
         if !counted { counted = true; Self.alive += 1 }
@@ -398,7 +413,7 @@ final class KeyboardViewController: UIInputViewController {
                     tap("space")
                     lastInput = nil
                 }
-                if isCharacter { showPopup(over: button) }
+                if isCharacter, Self.preferences?.popup != false { showPopup(over: button) }
                 let touch = letter?.isLetter == true && !numbers ? keyStack?.lastTouch : nil
                 if letter?.isLetter == true { keysBefore[id] = session.keys }
                 tap(title, touch: touch)
@@ -502,6 +517,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Swipes
 
     private static let hintTag = 77
+    private var lastSpaceAt: CFTimeInterval = 0
     /// A swipe up this far (pt) types the letter's symbol; space dragged this far sideways starts
     /// moving the cursor, one character per `cursorStep` (Android's values).
     private static let swipeUp: CGFloat = 18, cursorStart: CGFloat = 14, cursorStep: CGFloat = 9
@@ -563,7 +579,7 @@ final class KeyboardViewController: UIInputViewController {
     /// (영어·일본어 로마자도 같은 키로 친다). 123 모드에선 기호. 누를 때 풍선도 자모가 뜬다.
     private func label(_ button: UIButton, _ letter: Character) {
         let hint = button.viewWithTag(Self.hintTag) as? UILabel
-        hint?.isHidden = numbers
+        hint?.isHidden = numbers || Self.preferences?.hints == false
         hint?.text = shifted ? letter.uppercased() : String(letter)
         button.configuration?.attributedSubtitle = nil
         if numbers {
@@ -578,7 +594,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 기본 키보드에 쓰인 글자 (영문 키 이름 → 보이는 글)
-    private static let faces = ["space": "스페이스", "⇧": "", "⌫": ""]
+    private static let faces = ["space": "", "⇧": "", "⌫": ""]
     /// 기본 키보드처럼 SF Symbols 로 그리는 키
     private static let symbolNames = ["⇧": "shift", "⌫": "delete.left"]
 
@@ -604,6 +620,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Keys
 
     func tap(_ title: String, touch: CGPoint? = nil) {
+        if title != "⌫" { translated = nil } // 번역을 바꿔 넣은 바로 다음 ⌫ 만 되돌린다
         // Field timing: the whole key path (touch correction, autocorrect, compose, host writes),
         // logged to the slip log when it stalls on the main thread — only the key kind, never the
         // character, like the rest of the log. Covers every exit, the Japanese-return one included.
@@ -635,6 +652,7 @@ final class KeyboardViewController: UIInputViewController {
             updateSymbolKeys()
             return
         case "⌫":
+            if undoTranslation() { return }
             // Only a veto if the fix is still the text right before the cursor (not a ⌫ after the
             // cursor was moved away): the field data stays clean and we don't suppress a live fix.
             if let c = correctionBefore, !sensitive, justCorrected(c.fix) {
@@ -644,6 +662,18 @@ final class KeyboardViewController: UIInputViewController {
             key = .delete
         case "한あA": key = .cycle // always a switch key, unlike Esc (AppPolicy.standardSwitchKeys)
         case "space":
+            // 스페이스 두 번: 단어 뒤 공백을 ". " 으로 (아이폰 기본 키보드처럼)
+            let now = CACurrentMediaTime()
+            defer { lastSpaceAt = now }
+            if Self.preferences?.doubleSpacePeriod != false, now - lastSpaceAt < 0.45, session.keys.isEmpty,
+               let before = textDocumentProxy.documentContextBeforeInput, before.hasSuffix(" "),
+               let prev = before.dropLast().last, prev.isLetter || prev.isNumber {
+                send(.delete)
+                send(.printable("."))
+                lastSpaceAt = 0
+                key = .printable(" ")
+                break
+            }
             autocorrect()
             key = .printable(" ")
         case "return":
@@ -1169,6 +1199,132 @@ final class KeyboardViewController: UIInputViewController {
             refreshCandidates()
         }, for: .touchUpInside)
         candidateRow.addArrangedSubview(button)
+    }
+
+    // MARK: - 번역 (translate-kemo)
+
+    private weak var translateButton: UIButton?
+    private var translationHost: UIViewController?
+    private var translationHeight: NSLayoutConstraint?
+    /// 바꿔 넣은 번역과 원래 글: 바로 다음 ⌫ 하나가 원래 글로 되돌린다
+    private var translated: (inserted: String, original: String)?
+
+    /// 번역기 액센트 (앱의 tlAccent 와 같은 값)
+    private static let accent = UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0x3E / 255, green: 0xCB / 255, blue: 0xA8 / 255, alpha: 1)
+        : UIColor(red: 0x0E / 255, green: 0x8A / 255, blue: 0x6F / 255, alpha: 1) }
+
+    /// 추천 바 왼쪽 끝의 번역 버튼 — 키처럼 칠하고 눌리면 어두워져서 누를 수 있는 게 보인다
+    private func makeTranslateButton() -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.image = UIImage(systemName: "translate",
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 16 * Self.scale, weight: .semibold))
+        config.baseForegroundColor = Self.accent
+        config.background.cornerRadius = 8 * Self.scale
+        config.contentInsets = .zero
+        let button = UIButton(configuration: config)
+        button.configurationUpdateHandler = { button in
+            button.configuration?.background.backgroundColor = button.isHighlighted ? Self.pressedKeyColor : Self.keyColor
+        }
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.18
+        button.layer.shadowRadius = 0
+        button.layer.shadowOffset = CGSize(width: 0, height: 1)
+        button.accessibilityLabel = "번역"
+        button.addAction(UIAction { [unowned self] _ in
+            feedback("번역")
+            openTranslation()
+        }, for: .touchUpInside)
+        button.isHidden = Self.preferences?.translateButton == false
+        translateButton = button
+        return button
+    }
+
+    /// 고른 글이 있으면 그것만, 없으면 입력칸 글 전체를 공유 시트와 같은 카드로 번역한다.
+    /// 키보드가 읽을 수 있는 건 iOS 가 넘겨주는 앞뒤 글까지라, 아주 긴 글은 그 부분만 바뀐다.
+    private func openTranslation() {
+        closeTranslation()
+        session.commitForNewContext(client: client) // 치던 글자를 먼저 확정
+        forgetTouches()
+        lastInput = nil
+        refreshCandidates()
+        let proxy = textDocumentProxy
+        let original: String, whole: Bool
+        if let selected = proxy.selectedText, !selected.trimmed.isEmpty {
+            (original, whole) = (selected, false)
+        } else {
+            (original, whole) = ((proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? ""), true)
+        }
+        let model = TLActionModel()
+        let host = TLKeyboardCard.host(model,
+                                       onClose: { [weak self] in self?.closeTranslation() },
+                                       onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) })
+        host.view.backgroundColor = UIColor(white: 0, alpha: 0.002) // 카드 밖 터치도 키로 안 새게
+        addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host.view)
+        let height = view.heightAnchor.constraint(equalToConstant: max(view.bounds.height, 330 * Self.scale))
+        height.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            height,
+        ])
+        host.didMove(toParent: self)
+        keyStack?.isHidden = true
+        popup.isHidden = true
+        translationHost = host
+        translationHeight = height
+        if original.trimmed.isEmpty {
+            model.setEmpty()
+        } else if !hasFullAccess {
+            model.setNotice(original, "번역하려면 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
+        } else {
+            model.setText(original)
+        }
+    }
+
+    private func closeTranslation() {
+        guard let host = translationHost else { return }
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
+        translationHost = nil
+        translationHeight?.isActive = false
+        translationHeight = nil
+        keyStack?.isHidden = false
+    }
+
+    private func replaceTranslated(_ text: String, original: String, whole: Bool) {
+        closeTranslation()
+        let proxy = textDocumentProxy
+        if whole {
+            // 커서를 읽은 글 끝으로 보내고 읽은 만큼 지운다 (고른 글이면 insertText 가 그 자리를 바꾼다)
+            let after = proxy.documentContextAfterInput ?? ""
+            if !after.isEmpty { proxy.adjustTextPosition(byCharacterOffset: after.count) }
+            for _ in 0..<original.count { proxy.deleteBackward() }
+        }
+        proxy.insertText(text)
+        translated = (text, original)
+        forgetTouches()
+        lastInput = nil
+        refreshCandidates()
+    }
+
+    /// 번역을 바꿔 넣은 바로 다음 ⌫: 원래 글로 되돌린다
+    private func undoTranslation() -> Bool {
+        guard let t = translated else { return false }
+        translated = nil
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        guard !before.isEmpty, before.hasSuffix(t.inserted) || t.inserted.hasSuffix(before) else { return false }
+        for _ in 0..<t.inserted.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(t.original)
+        forgetTouches()
+        lastInput = nil
+        refreshCandidates()
+        return true
     }
 }
 

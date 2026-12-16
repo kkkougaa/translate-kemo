@@ -33,6 +33,12 @@ targets:
     sources:
       - path: App
       - path: Shared
+      # 키보드 설정 화면이 키보드와 같은 설정 코드를 쓴다 (앱 그룹에 저장)
+      - path: KeyboardExtension/Shared
+      - path: KeyboardExtension/LICENSE-KoEnJa.txt
+        buildPhase: resources
+      - path: KeyboardExtension/THIRD_PARTY_NOTICES.txt
+        buildPhase: resources
     dependencies:
       - target: TranslateKemoBroadcast
         embed: true
@@ -178,6 +184,14 @@ targets:
       - path: KeyboardExtension
         excludes: ["*.txt"]
       - path: Shared/TLFont.swift
+      - path: ShareExtension/TLActionView.swift
+      - path: ShareExtension/TLActionStore.swift
+      - path: App/Translator/TLText.swift
+      - path: App/Translator/TLPrompt.swift
+      - path: App/Translator/Gemini.swift
+      - path: Shared/Glass.swift
+      - path: Shared/Haptics.swift
+      - path: ShareExtension/Assets.xcassets
     dependencies:
       - package: SeamtypeCore
     # 판단 엔진의 언어 모델(txt)과 azooKey 일본어 사전을 확장 안에 넣는다 (KoEnJa 와 같은 방식)
@@ -222,6 +236,13 @@ targets:
       - path: KeyboardExtension
         excludes: ["*.txt", "*.xcprivacy", "*.entitlements", "Info.plist"]
       - path: Shared/TLFont.swift
+      - path: ShareExtension/TLActionView.swift
+      - path: ShareExtension/TLActionStore.swift
+      - path: App/Translator/TLText.swift
+      - path: App/Translator/TLPrompt.swift
+      - path: App/Translator/Gemini.swift
+      - path: Shared/Glass.swift
+      - path: Shared/Haptics.swift
     dependencies:
       - package: SeamtypeCore
     settings:
