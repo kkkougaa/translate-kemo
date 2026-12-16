@@ -60,13 +60,14 @@ struct TLKeyboardPage: View {
                 Toggle("누른 글자 크게 보기", isOn: $preferences.popup)
                 Toggle("스페이스 두 번으로 마침표", isOn: $preferences.doubleSpacePeriod)
                 Toggle("스페이스 옆 온점(.) 키", isOn: $preferences.periodKey)
-                Toggle("빈 추천 바에 붙여넣기", isOn: $preferences.clipboardChip)
+                Toggle("붙여넣기 아이콘", isOn: $preferences.clipboardChip)
                 Toggle("클립보드 기록", isOn: $preferences.clipHistory)
                 if preferences.clipHistory { NavigationLink("클립보드 기록 보기") { TLClipHistoryPage() } }
             } header: {
                 Text("키보드")
             } footer: {
                 Text("번역 버튼: 글을 골라서 누르면 고른 글만, 그냥 누르면 입력칸 글 전체를 번역해요. 바꿔 넣은 바로 뒤에 ⌫ 를 누르면 원래 글로 돌아와요.\n"
+                     + "번역 아이콘을 꾹 누르거나 빈 추천 바를 오른쪽으로 밀면 붙여넣기·기록 아이콘이 나와요.\n"
                      + "온점 키를 끄면 그 자리만큼 스페이스가 넓어져요. 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음), ⌫ 를 누른 채 왼쪽으로 밀면 한 단어씩 지워요.")
             }
 

@@ -259,6 +259,12 @@ final class KeyboardViewController: UIInputViewController {
         let bar = UIStackView(arrangedSubviews: [translate, candidates, ai])
         bar.spacing = 6
         bar.alignment = .center
+        // 빈 막대를 오른쪽으로 밀면 붙여넣기·기록 아이콘, 왼쪽으로 밀면 닫기
+        for direction in [UISwipeGestureRecognizer.Direction.right, .left] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(barSwiped(_:)))
+            swipe.direction = direction
+            candidates.addGestureRecognizer(swipe)
+        }
         // 번역 아이콘·✦ 가 화면 가장자리에 너무 붙지 않게 양옆으로 조금 안쪽
         bar.isLayoutMarginsRelativeArrangement = true
         bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 6 * Self.scale, bottom: 0, trailing: 6 * Self.scale)
@@ -977,6 +983,7 @@ final class KeyboardViewController: UIInputViewController {
 
     func tap(_ title: String, touch: CGPoint? = nil) {
         calibrate(title, touch: touch)
+        clipTools = false
         if title != "⌫" { translated = nil } // 번역을 바꿔 넣은 바로 다음 ⌫ 만 되돌린다
         // Field timing: the whole key path (touch correction, autocorrect, compose, host writes),
         // logged to the slip log when it stalls on the main thread — only the key kind, never the
@@ -1543,18 +1550,22 @@ final class KeyboardViewController: UIInputViewController {
                 }
             }
         }
-        // 빈 막대: 복사해 둔 글이 있으면 붙여넣기 칸 (누를 때만 읽는다)
-        if entries.isEmpty, session.keys.isEmpty, Self.preferences?.clipboardChip != false, hasFullAccess,
-           UIPasteboard.general.hasStrings {
-            addCandidate("📋 붙여넣기", selected: false) { [unowned self] in
-                if let text = UIPasteboard.general.string { textDocumentProxy.insertText(text) }
-                refreshCandidates()
+        // 붙여넣기·클립보드 기록: 늘 띄우지 않고, 번역 아이콘을 꾹 누르거나 빈 막대를 오른쪽으로 밀면 아이콘 두 개
+        if !session.keys.isEmpty { clipTools = false }
+        if clipTools, entries.isEmpty, hasFullAccess, client.sink == nil {
+            if Self.preferences?.clipboardChip != false {
+                addCandidate(Self.iconPrefix + "doc.on.clipboard|붙여넣기", selected: false) { [unowned self] in
+                    clipTools = false
+                    if let text = UIPasteboard.general.string { textDocumentProxy.insertText(text) }
+                    refreshCandidates()
+                }
             }
-        }
-        // 빈 막대: 클립보드 기록 열기
-        if entries.count <= 1, session.keys.isEmpty, Self.preferences?.clipHistory != false, hasFullAccess,
-           client.sink == nil, !ClipHistory.load().isEmpty {
-            addCandidate("🗂 기록", selected: false) { [unowned self] in openClipHistory() }
+            if Self.preferences?.clipHistory != false {
+                addCandidate(Self.iconPrefix + "clock.arrow.circlepath|기록", selected: false) { [unowned self] in
+                    clipTools = false
+                    openClipHistory()
+                }
+            }
         }
         if candidates.isEmpty, session.keys.isEmpty, Self.preferences?.nextWords != false,
            let azooKey = converter as? AzooKeyConverter {
@@ -1647,7 +1658,16 @@ final class KeyboardViewController: UIInputViewController {
     private func addButton(_ text: String, selected: Bool, index: Int, divider: Bool = false) {
         // 기본 키보드: 17pt, 가운데 정렬, 고른 칸은 키 색 둥근 바탕 (검은 바탕 아님)
         var config = selected ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
+        if text.hasPrefix(Self.iconPrefix) {
+            // 아이콘 + 작은 글 (붙여넣기·기록)
+            let parts = text.dropFirst(Self.iconPrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
+            config.image = UIImage(systemName: parts[0],
+                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 15 * Self.scale, weight: .regular))
+            config.imagePadding = 6
+            config.attributedTitle = AttributedString(parts.count > 1 ? parts[1] : "", attributes: .init([.font: Self.font(15)]))
+        } else {
         config.attributedTitle = AttributedString(text, attributes: .init([.font: Self.font(17)]))
+        }
         config.baseForegroundColor = Self.textColor
         config.baseBackgroundColor = Self.keyColor
         config.background.cornerRadius = 8
@@ -1680,6 +1700,16 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 번역 (translate-kemo)
 
     private weak var translateButton: UIButton?
+    /// 막대에 붙여넣기·기록 아이콘을 보이는 중 (번역 아이콘 꾹 / 빈 막대 오른쪽으로 밀기)
+    private var clipTools = false
+    private static let iconPrefix = "\u{1}sf:"
+    private func showClipTools() {
+        guard hasFullAccess, session.keys.isEmpty, client.sink == nil,
+              Self.preferences?.clipboardChip != false || Self.preferences?.clipHistory != false else { return }
+        feedback("번역")
+        clipTools.toggle()
+        refreshCandidates()
+    }
     private var translationHost: UIViewController?
     /// 바꿔 넣은 번역과 원래 글: 바로 다음 ⌫ 하나가 원래 글로 되돌린다
     private var translated: (inserted: String, original: String)?
@@ -1717,9 +1747,22 @@ final class KeyboardViewController: UIInputViewController {
             feedback("번역")
             openTranslation()
         }, for: .touchUpInside)
+        // 꾹 누르면 붙여넣기·기록 아이콘
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(translateHeld(_:)))
+        hold.minimumPressDuration = 0.4
+        button.addGestureRecognizer(hold)
         button.isHidden = Self.preferences?.translateButton == false
         translateButton = button
         return button
+    }
+
+    @objc private func translateHeld(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began else { return }
+        g.view.flatMap { $0 as? UIButton }?.cancelTracking(with: nil) // 손을 떼도 번역 창은 안 열리게
+        showClipTools()
+    }
+    @objc private func barSwiped(_ g: UISwipeGestureRecognizer) {
+        if g.direction == .right { if !clipTools { showClipTools() } } else if clipTools { showClipTools() }
     }
 
     /// 번역·AI 패널이 읽을 글: 고른 글이 있으면 그것만, 없으면 입력칸 글 전체.
