@@ -396,9 +396,11 @@ final class KeyboardViewController: UIInputViewController {
         view.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
     }
 
-    /// 기본 테마의 고정 바탕 (아이폰 키보드 유리판의 밝은/어두운 색과 비슷하게)
+    /// 기본 테마의 고정 바탕 (아이폰 키보드 유리판의 밝은/어두운 색과 비슷하게).
+    /// 실제 기기 스샷에서 잰 iOS 유리판 색: 라이트 (226,227,231) — 우리 것과 같다, 다크 (33~34 회색) —
+    /// 예전 값 (43,43,46) 은 위아래 iOS 여백보다 밝아서 띠가 져 보였다.
     static let solidBackground = UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.17, green: 0.17, blue: 0.18, alpha: 1)
+        ? UIColor(red: 0.133, green: 0.133, blue: 0.137, alpha: 1)
         : UIColor(red: 0.886, green: 0.89, blue: 0.91, alpha: 1) }
 
     private static func functionTitle(_ title: String, size: CGFloat = 16) -> AttributedString {
