@@ -163,7 +163,7 @@ final class KeyboardViewController: UIInputViewController {
         bar.spacing = 6
         bar.alignment = .center
         NSLayoutConstraint.activate([
-            translate.widthAnchor.constraint(equalToConstant: 40 * Self.scale),
+            translate.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
             translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
             candidates.heightAnchor.constraint(equalTo: bar.heightAnchor),
         ])
@@ -1254,21 +1254,28 @@ final class KeyboardViewController: UIInputViewController {
         ? UIColor(red: 0x3E / 255, green: 0xCB / 255, blue: 0xA8 / 255, alpha: 1)
         : UIColor(red: 0x0E / 255, green: 0x8A / 255, blue: 0x6F / 255, alpha: 1) }
 
-    /// 추천 바 왼쪽 끝의 번역 버튼 — 키처럼 칠하고 눌리면 어두워져서 누를 수 있는 게 보인다
+    /// 추천 바 왼쪽 끝의 번역 버튼 — 앱 아이콘(logo). 그림자를 깔고 누르면 살짝 눌려 들어가서 누를 수 있는 게 보인다
     private func makeTranslateButton() -> UIButton {
-        var config = UIButton.Configuration.filled()
-        config.image = UIImage(systemName: "translate",
-                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 16 * Self.scale, weight: .semibold))
-        config.baseForegroundColor = Self.accent
-        config.background.cornerRadius = 8 * Self.scale
+        let side = 30 * Self.scale
+        var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
+        if let logo = UIImage(named: "logo", in: Bundle(for: KeyboardViewController.self), with: nil) {
+            let size = CGSize(width: side, height: side)
+            config.image = UIGraphicsImageRenderer(size: size).image { _ in
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: side * 0.24).addClip()
+                logo.draw(in: CGRect(origin: .zero, size: size))
+            }.withRenderingMode(.alwaysOriginal)
+        } else {
+            config.title = "번역"
+        }
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { button in
-            button.configuration?.background.backgroundColor = button.isHighlighted ? Self.pressedKeyColor : Self.keyColor
+            button.alpha = button.isHighlighted ? 0.6 : 1
+            button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.9, y: 0.9) : .identity
         }
         button.layer.shadowColor = UIColor.black.cgColor
-        button.layer.shadowOpacity = 0.18
-        button.layer.shadowRadius = 0
+        button.layer.shadowOpacity = 0.25
+        button.layer.shadowRadius = 1.5
         button.layer.shadowOffset = CGSize(width: 0, height: 1)
         button.accessibilityLabel = "번역"
         button.addAction(UIAction { [unowned self] _ in

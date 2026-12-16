@@ -236,6 +236,7 @@ targets:
       - path: KeyboardExtension
         excludes: ["*.txt", "*.xcprivacy", "*.entitlements", "Info.plist"]
       - path: Shared/TLFont.swift
+      - path: ShareExtension/Assets.xcassets
       - path: ShareExtension/TLActionView.swift
       - path: ShareExtension/TLActionStore.swift
       - path: App/Translator/TLText.swift
