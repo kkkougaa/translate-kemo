@@ -16,6 +16,22 @@ final class TLPlamo: ObservableObject {
     @Published private(set) var fileSize: Int64 = 0
     @Published private(set) var importing = false
     @Published var message: String?
+    /// 받는 중인 파일 이름과 진행 (0…1)
+    @Published private(set) var downloading: String?
+    @Published private(set) var progress: Double = 0
+    private var downloadTask: URLSessionDownloadTask?
+
+    /// 바로 받기 — pfnet 공식 GGUF 저장소의 4비트(Q4_K_M). 크기는 Hugging Face 에 적힌 값
+    struct Preset: Identifiable {
+        let size: String, bytes: Int64, note: String
+        var id: String { size }
+        var file: String { "plamo-3-translate-\(size)-Q4_K_M.gguf" }
+        var url: URL { URL(string: "https://huggingface.co/pfnet/plamo-3-translate-\(size)-GGUF/resolve/main/\(file)")! }
+    }
+    static let presets = [
+        Preset(size: "2b", bytes: 1_810_000_000, note: "추천 · 번역이 더 좋아요"),
+        Preset(size: "0.8b", bytes: 570_000_000, note: "가볍고 빨라요"),
+    ]
 
     static let collectionURL = URL(string: "https://huggingface.co/collections/pfnet/plamo-3-translate")!
 
@@ -111,6 +127,64 @@ final class TLPlamo: ObservableObject {
         }
     }
 
+    /// 4비트 모델을 앱에서 바로 받는다. 다 받으면 쓰던 모델과 바꿔 끼운다.
+    /// 일반 세션이라 받는 동안 앱을 켜 둬야 한다 (화면이 꺼지지 않게 해 둔다).
+    func download(_ preset: Preset) {
+        guard !importing, downloading == nil else { return }
+        downloading = preset.file
+        progress = 0
+        message = nil
+        UIApplication.shared.isIdleTimerDisabled = true
+        let name = preset.file
+        let delegate = TLPlamoDownload(
+            progress: { p in Task { @MainActor in TLPlamo.shared.progress = p } },
+            finished: { result in
+                Task { @MainActor in
+                    let s = TLPlamo.shared
+                    s.downloading = nil
+                    s.downloadTask = nil
+                    UIApplication.shared.isIdleTimerDisabled = false
+                    switch result {
+                    case .success:
+                        s.fileName = name
+                        s.d.set(name, forKey: "tl.plamo_file")
+                        s.message = "받았어요"
+                        TLHaptic.done()
+                    case .failure(let e as NSError) where e.code == NSURLErrorCancelled:
+                        s.message = "받기를 멈췄어요"
+                    case .failure(let e):
+                        s.message = (e as? GeminiError)?.message ?? "받지 못했어요: " + e.localizedDescription
+                        TLHaptic.error()
+                    }
+                    s.refreshSize()
+                }
+            })
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        let task = session.downloadTask(with: preset.url)
+        downloadTask = task
+        task.resume()
+        session.finishTasksAndInvalidate()
+    }
+
+    func cancelDownload() { downloadTask?.cancel() }
+
+    /// 받거나 가져온 임시 파일을 모델 자리에 끼운다 (GGUF 인지 먼저 본다). 백그라운드에서 부른다.
+    nonisolated static func install(_ tmp: URL) throws {
+        let h = try FileHandle(forReadingFrom: tmp)
+        let magic = try h.read(upToCount: 4) ?? Data()
+        try? h.close()
+        guard magic == Data("GGUF".utf8) else {
+            try? FileManager.default.removeItem(at: tmp)
+            throw GeminiError(message: "받은 파일이 GGUF 가 아니에요. 잠시 뒤 다시 받아 주세요.")
+        }
+        let fm = FileManager.default
+        TLPlamoEngine.shared.cancelCurrent()
+        TLPlamoEngine.shared.unload(wait: true)
+        try? fm.removeItem(at: TLPlamoFiles.modelURL)
+        try fm.moveItem(at: tmp, to: TLPlamoFiles.modelURL)
+        excludeFromBackup(TLPlamoFiles.modelURL)
+    }
+
     func removeModel() {
         TLPlamoEngine.shared.cancelCurrent()
         TLPlamoEngine.shared.unload(wait: true)
@@ -157,5 +231,45 @@ struct TLEngineBadge: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// 모델 받기 진행 알림. 다 받은 파일은 이 함수 안에서 옮겨야 해서(끝나면 지워진다) 여기서 끼운다.
+final class TLPlamoDownload: NSObject, URLSessionDownloadDelegate {
+    private let progress: (Double) -> Void
+    private let finished: (Result<Void, Error>) -> Void
+    private var done = false
+    private var lastSent = -1.0
+
+    init(progress: @escaping (Double) -> Void, finished: @escaping (Result<Void, Error>) -> Void) {
+        self.progress = progress
+        self.finished = finished
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        if p - lastSent >= 0.005 { lastSent = p; progress(p) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        done = true
+        if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
+            finished(.failure(GeminiError(message: "받지 못했어요 (HTTP \(http.statusCode))")))
+            return
+        }
+        finished(Result {
+            let fm = FileManager.default
+            try fm.createDirectory(at: TLPlamoFiles.folder, withIntermediateDirectories: true)
+            let tmp = TLPlamoFiles.folder.appendingPathComponent("incoming.gguf")
+            try? fm.removeItem(at: tmp)
+            try fm.moveItem(at: location, to: tmp)
+            try TLPlamo.install(tmp)
+        })
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error, !done { done = true; finished(.failure(error)) }
     }
 }

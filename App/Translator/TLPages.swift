@@ -704,16 +704,45 @@ struct TLSettingsPage: View {
                          + (plamo.sizeLabel.isEmpty ? "" : " · " + plamo.sizeLabel))
                 }
             }
+            if let file = plamo.downloading {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("받는 중 · \(file)").font(.tl(size: 14)).lineLimit(1).truncationMode(.middle)
+                    ProgressView(value: plamo.progress)
+                    Text("\(Int(plamo.progress * 100))% · 다 받을 때까지 앱을 켜 둬 주세요")
+                        .font(.tl(size: 12)).foregroundStyle(Color.tlText2)
+                }
+                Button("받기 멈추기", role: .destructive) { plamo.cancelDownload() }
+            } else {
+                ForEach(TLPlamo.presets) { p in
+                    Button {
+                        plamo.download(p)
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.down.circle.fill")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(p.size.uppercased()) 4비트 받기")
+                                Text("\(ByteCountFormatter.string(fromByteCount: p.bytes, countStyle: .file)) · \(p.note)")
+                                    .font(.tl(size: 12)).foregroundStyle(Color.tlText2)
+                            }
+                            Spacer()
+                            if plamo.fileName == p.file && plamo.installed {
+                                Image(systemName: "checkmark").foregroundStyle(Color.tlAccent)
+                            }
+                        }
+                    }
+                    .disabled(plamo.importing)
+                }
+            }
             Button {
                 plamoPicking = true
             } label: {
                 HStack {
-                    Text(plamo.installed ? "다른 모델로 바꾸기" : "모델 파일 가져오기")
+                    Text(plamo.installed ? "다른 모델 파일 가져오기" : "모델 파일 가져오기")
                     Spacer()
                     if plamo.importing { ProgressView() }
                 }
             }
-            .disabled(plamo.importing)
+            .disabled(plamo.importing || plamo.downloading != nil)
             if let msg = plamo.message {
                 Text(msg).font(.tl(size: 14)).foregroundStyle(Color.tlText2)
             }
@@ -725,8 +754,8 @@ struct TLSettingsPage: View {
             Text("PLaMo 3 Translate")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Hugging Face 에서 GGUF 파일을 받아 파일 앱에 저장한 뒤 가져오세요. 앱 안으로 복사하니 가져온 뒤엔 원본을 지워도 돼요.")
-                Text("추천: plamo-3-translate-2b-GGUF 의 Q4_K_M (1.81GB). 가볍게: 0.8b-GGUF 의 Q4_K_M (0.57GB).")
+                Text("4비트 받기는 pfnet 공식 GGUF(Q4_K_M)를 바로 받아 끼워요. 와이파이에서 받는 걸 추천해요.")
+                Text("다른 양자화를 쓰려면 Hugging Face 에서 .gguf 를 받아 파일 앱에 저장한 뒤 가져오세요.")
                 Link("Hugging Face 에서 받기", destination: TLPlamo.collectionURL)
                 Text("PLaMo Community License — 개인·비상업 이용은 무료예요.")
             }
