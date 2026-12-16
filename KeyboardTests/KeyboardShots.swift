@@ -5,7 +5,7 @@ import UIKit
 /// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
 /// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
 final class KeyboardShots: XCTestCase {
-    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false) throws -> KeyboardViewController {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 340 : 237))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -20,6 +20,10 @@ final class KeyboardShots: XCTestCase {
                 key?.sendActions(for: .touchUpInside)
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            keyboard.view.layoutIfNeeded()
+        }
+        if clipTools {
+            keyboard.shotsClipTools = true // 번역 아이콘 꾹 / 막대 오른쪽 밀기 뒤
             keyboard.view.layoutIfNeeded()
         }
         if translate {
@@ -47,6 +51,8 @@ final class KeyboardShots: XCTestCase {
         _ = try render("4-typing-dark", dark: true, typing: "rkatkgkqslek")
         _ = try render("5-translate", typing: "dkssud", translate: true)
         _ = try render("6-translate-dark", dark: true, translate: true)
+        _ = try render("7-cliptools", clipTools: true)
+        _ = try render("8-cliptools-dark", dark: true, clipTools: true)
     }
 
     /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).

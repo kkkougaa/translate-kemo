@@ -69,6 +69,8 @@ final class KeyboardViewController: UIInputViewController {
     static var textColor: UIColor = .label
     static var hintColor: UIColor = .secondaryLabel
     static var hintStyle = 1
+    /// 막대 아이콘 (✦ AI·붙여넣기·기록): 검정 말고 짙은 회색, 다크 모드에선 밝은 회색
+    static var iconColor: UIColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.80, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
     private var theme: KeyTheme?
     /// The shape set in the app, read as the keyboard comes up.
     private var shape = KeyShape()
@@ -399,6 +401,9 @@ final class KeyboardViewController: UIInputViewController {
             Self.textColor = theme.map { KeyTheme.color($0.text) } ?? .label
             // 영문 글자: 흐리게 / 진하게 / 진하게 + 굵게 (설정)
             Self.hintStyle = KeyFeedback.hintStyle
+            Self.iconColor = theme == nil
+                ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.80, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
+                : Self.textColor.withAlphaComponent(0.75)
             Self.hintColor = Self.textColor.withAlphaComponent([theme == nil ? 0.6 : 0.55, 0.8, 0.92][min(max(Self.hintStyle, 0), 2)])
             applyAppearance()
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
@@ -1552,7 +1557,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // 붙여넣기·클립보드 기록: 늘 띄우지 않고, 번역 아이콘을 꾹 누르거나 빈 막대를 오른쪽으로 밀면 아이콘 두 개
         if !session.keys.isEmpty { clipTools = false }
-        if clipTools, entries.isEmpty, hasFullAccess, client.sink == nil {
+        if clipTools, entries.isEmpty, hasFullAccess || shotsClipTools, client.sink == nil {
             if Self.preferences?.clipboardChip != false {
                 addCandidate(Self.iconPrefix + "doc.on.clipboard|붙여넣기", selected: false) { [unowned self] in
                     clipTools = false
@@ -1668,7 +1673,7 @@ final class KeyboardViewController: UIInputViewController {
         } else {
         config.attributedTitle = AttributedString(text, attributes: .init([.font: Self.font(17)]))
         }
-        config.baseForegroundColor = Self.textColor
+        config.baseForegroundColor = text.hasPrefix(Self.iconPrefix) ? Self.iconColor : Self.textColor
         config.baseBackgroundColor = Self.keyColor
         config.background.cornerRadius = 8
         config.titleLineBreakMode = .byTruncatingMiddle
@@ -1702,6 +1707,10 @@ final class KeyboardViewController: UIInputViewController {
     private weak var translateButton: UIButton?
     /// 막대에 붙여넣기·기록 아이콘을 보이는 중 (번역 아이콘 꾹 / 빈 막대 오른쪽으로 밀기)
     private var clipTools = false
+    /// 화면 캡처 테스트용: 전체 접근 없이도 아이콘을 띄운다
+    var shotsClipTools = false {
+        didSet { clipTools = shotsClipTools; refreshCandidates() }
+    }
     private static let iconPrefix = "\u{1}sf:"
     private func showClipTools() {
         guard hasFullAccess, session.keys.isEmpty, client.sink == nil,
@@ -1911,7 +1920,7 @@ final class KeyboardViewController: UIInputViewController {
         var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
         config.image = UIImage(systemName: "sparkle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .medium))
-        config.baseForegroundColor = Self.textColor // 흑백 (테마 글자 색)
+        config.baseForegroundColor = Self.iconColor // 짙은 회색 (테마면 글자 색을 조금 옅게)
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { button in
             button.alpha = button.isHighlighted ? 0.5 : 1
