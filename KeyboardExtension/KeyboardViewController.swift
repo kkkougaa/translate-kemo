@@ -211,14 +211,20 @@ final class KeyboardViewController: UIInputViewController {
         ])
         #endif
         // The third row's letters line up under the others; shift and delete take what's left.
-        // 일본어를 쓰면 L 오른쪽 빈칸에 장음 ー 키 (아이폰 일본어 로마자 자판처럼).
-        // 왼쪽에 같은 폭의 빈칸을 둬서 a~l 자리는 그대로. 키는 - 를 보내고, 일본어 단어에선 ー 가 된다.
+        // 일본어를 쓰면 L 오른쪽 빈칸을 누르면 장음 ー (보이는 키는 없다: 빈칸 그대로, 누르는 자리만).
+        // 왼쪽에 같은 폭의 빈칸을 둬서 a~l 자리는 그대로. - 를 보내고, 일본어 단어에선 ー 가 된다.
         let middle: UIStackView
         if Self.preferences?.japanese == true {
             middle = makeRow(rows[1] + [("-", 0.5)])
             let spacer = UIView()
             spacer.isUserInteractionEnabled = false
             middle.insertArrangedSubview(spacer, at: 0)
+            if let dash = middle.arrangedSubviews.last as? UIButton {
+                dash.tag = Self.invisibleTag
+                dash.configuration?.attributedTitle = nil
+                dash.configurationUpdateHandler = { $0.configuration?.background.backgroundColor = .clear }
+                dash.accessibilityLabel = "장음"
+            }
             keyConstraints.append(spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05,
                                                                 constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.05 - shape.gap))
         } else {
@@ -601,7 +607,7 @@ final class KeyboardViewController: UIInputViewController {
                     tap("space")
                     lastInput = nil
                 }
-                if isCharacter, Self.preferences?.popup != false { showPopup(over: button) }
+                if isCharacter, Self.preferences?.popup != false, button.tag != Self.invisibleTag { showPopup(over: button) }
                 let touch = letter?.isLetter == true && !numbers ? keyStack?.lastTouch : nil
                 if letter?.isLetter == true { keysBefore[id] = session.keys }
                 tap(title, touch: touch)
@@ -729,6 +735,8 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Swipes
 
     private static let hintTag = 77
+    /// 보이지 않는 키 (L 오른쪽 빈칸의 장음): 풍선도 안 띄운다
+    private static let invisibleTag = 78
     private var lastSpaceAt: CFTimeInterval = 0
     /// A swipe up this far (pt) types the letter's symbol; space dragged this far sideways starts
     /// moving the cursor, one character per `cursorStep` (Android's values).
