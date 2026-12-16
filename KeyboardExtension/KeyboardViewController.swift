@@ -1062,7 +1062,7 @@ final class KeyboardViewController: UIInputViewController {
     private func showEntries() {
         actions = entries.map(\.action)
         let now = entries.map { ($0.selected ? "1" : "0") + $0.text }
-        guard now != shown || candidateRow.arrangedSubviews.count != now.count else { return }
+        guard now != shown || candidateRow.arrangedSubviews.count < now.count else { return } // 빈 칸이 붙어 있어 "작다"로 본다
         shown = now
         candidateRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let slots = entries.count <= 3
@@ -1070,6 +1070,25 @@ final class KeyboardViewController: UIInputViewController {
         candidateRow.spacing = slots ? 0 : 4
         candidateRowFills?.isActive = slots && !entries.isEmpty
         for (index, entry) in entries.enumerated() { addButton(entry.text, selected: entry.selected, index: index, divider: slots && index > 0) }
+        // 기본 키보드처럼 늘 세 칸: 모자라면 빈 칸 (선은 그대로)
+        if slots, !entries.isEmpty {
+            for index in entries.count..<3 {
+                let empty = UIView()
+                empty.isUserInteractionEnabled = false
+                let line = UIView()
+                line.backgroundColor = .separator
+                line.translatesAutoresizingMaskIntoConstraints = false
+                empty.addSubview(line)
+                NSLayoutConstraint.activate([
+                    line.leadingAnchor.constraint(equalTo: empty.leadingAnchor),
+                    line.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                    line.centerYAnchor.constraint(equalTo: empty.centerYAnchor),
+                    line.heightAnchor.constraint(equalTo: empty.heightAnchor, multiplier: 0.5),
+                ])
+                line.isHidden = index == 0
+                candidateRow.addArrangedSubview(empty)
+            }
+        }
         (candidateRow.superview as? UIScrollView)?.contentOffset = .zero
     }
 
