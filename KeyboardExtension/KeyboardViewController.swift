@@ -922,6 +922,14 @@ final class KeyboardViewController: UIInputViewController {
     /// Relabel the letter keys and the shift key after the symbol mode or page changed. In 123 mode
     /// the shift key is the page switch: #+= on the first page, 123 on the second; a letter otherwise.
     private func updateSymbolKeys() {
+        // 글자가 바뀔 때 스르륵(페이드) 말고 바로 바뀌게
+        UIView.performWithoutAnimation {
+            relabelKeys()
+            keyStack?.layoutIfNeeded()
+        }
+    }
+
+    private func relabelKeys() {
         letterKeys.forEach { label($0.button, $0.letter) }
         if let shiftKey {
             if numbers {
@@ -970,7 +978,7 @@ final class KeyboardViewController: UIInputViewController {
             numbers.toggle()
             secondSymbols = false // 123 always opens the first page
             if shifted { shifted = false }
-            numbersKey?.configuration?.attributedTitle = Self.functionTitle(numbers ? "ABC" : "123")
+            UIView.performWithoutAnimation { numbersKey?.configuration?.attributedTitle = Self.functionTitle(numbers ? "ABC" : "123"); numbersKey?.layoutIfNeeded() }
             updateSymbolKeys()
             return
         case "⌫":
