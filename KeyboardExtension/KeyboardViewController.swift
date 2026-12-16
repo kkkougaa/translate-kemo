@@ -407,6 +407,20 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The system holds touches near the screen's left and right edges (for its edge gestures)
     /// before passing them on: q, a, p, l came late or were lost. Hamster turns it off the same way.
+    /// 첫 글자가 늘 230~280ms 걸렸다 (오타 기록 SLOW letter, 다음 글자부턴 60ms): 처음 쓰는 것들을
+    /// 키보드가 뜬 바로 뒤에 한 번 써 둔다. 걸린 시간은 오타 기록에 WARM 으로.
+    private func warmUp() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, Self.session != nil, Self.heuristic != nil else { return }
+            let started = CACurrentMediaTime()
+            _ = popup
+            Suggestions.warmUp()
+            for keys in ["dkssud", "hello", "konnichiha"] { _ = Self.plausibility(keys, heuristic) }
+            let ms = (CACurrentMediaTime() - started) * 1000
+            if ms >= 20 { SlipLog.write(String(format: "WARM %.0fms", ms)) }
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Their hold on touch ends too: space types on release, and came only with the next key.
@@ -419,6 +433,7 @@ final class KeyboardViewController: UIInputViewController {
             view.setNeedsLayout()
         }
         if haptics, hasFullAccess { Self.haptic.prepare() }
+        warmUp()
         // 앱의 키보드 설정 화면에서 바꾸는 걸 바로 보여 준다 (설정이 바뀔 때 앱이 KeyboardLive 를 올린다)
         liveStamp = KeyboardLive.stamp
         loadCalibration()

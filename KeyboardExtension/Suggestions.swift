@@ -19,6 +19,15 @@ struct Suggestions: Equatable {
 
     private static let checker = UITextChecker()
 
+    /// 키보드가 뜰 때 미리 한 번: 맞춤법 검사기는 처음 부를 때 사전을 읽느라 느려서, 첫 글자가 250ms 쯤 걸렸다
+    static func warmUp() {
+        for (word, language) in [("안녕", "ko_KR"), ("hel", "en_US")] {
+            _ = checker.completions(forPartialWordRange: NSRange(location: 0, length: (word as NSString).length),
+                                    in: word, language: language)
+        }
+        _ = checker.rangeOfMisspelledWord(in: "helo", range: NSRange(location: 0, length: 4), startingAt: 0, wrap: false, language: "en_US")
+    }
+
     /// Keys next to each key on QWERTY (same row and the rows above and below).
     static let neighbors: [Character: String] = {
         let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map(Array.init)
