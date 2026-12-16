@@ -32,6 +32,10 @@ final class KeyboardViewController: UIInputViewController {
     /// as the very next key undoes it, logged VETO so the field data shows which fixes were unwanted.
     /// `suppress` marks the ones we stop offering when vetoed (not a text replacement the person set up).
     private var pendingCorrection: (word: String, fix: String, suppress: Bool)?
+    /// 바로 앞에 끝낸 단어: 키, 나온 언어, 그 앞 글, 시각 (지우고 똑같이 다시 쳤는지 보려고)
+    private var lastTyped: (keys: String, language: Language?, prefix: String, at: CFTimeInterval)?
+    /// 다시 쳐서 언어를 바꿔 기억한 단어: ⌫ 바로 누르면 원래대로 + 기억 지우기
+    private var pendingFlip: (keys: String, word: String, fix: String, from: Language, to: Language)?
     private weak var numbersKey: UIButton?
     /// The shift key, which becomes the #+=/123 page switch while in 123 mode.
     private weak var shiftKey: UIButton?
@@ -788,6 +792,8 @@ final class KeyboardViewController: UIInputViewController {
         // A new tap: the last fix is no longer "just made" (a delete catches it below before this).
         let correctionBefore = pendingCorrection
         pendingCorrection = nil
+        let flipBefore = pendingFlip
+        pendingFlip = nil
         let key: InputSession.Key
         switch title {
         case "⇧":
@@ -807,6 +813,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         case "⌫":
             if undoTranslation() { return }
+            if let f = flipBefore, !sensitive, undoFlip(f) { return }
             // Only a veto if the fix is still the text right before the cursor (not a ⌫ after the
             // cursor was moved away): the field data stays clean and we don't suppress a live fix.
             if let c = correctionBefore, !sensitive, justCorrected(c.fix) {
@@ -983,6 +990,13 @@ final class KeyboardViewController: UIInputViewController {
         let attached = textDocumentProxy.documentContextBeforeInput?.dropLast(word.count).last
             .map { $0.isPunctuation || $0.isSymbol } ?? false
         guard !attached else { return }
+        // 영어로 나와서 지우고 같은 키를 다시 쳤다 → 엔진이 틀렸다: 다른 언어로 바꾸고 기억
+        let keys = session.keys, language = session.lastTrace?.decision.language
+        let prefix = String((textDocumentProxy.documentContextBeforeInput ?? "").dropLast(word.count))
+        let last = lastTyped
+        lastTyped = (keys, language, prefix, CACurrentMediaTime())
+        if let last, last.keys == keys, last.language == language, last.prefix == prefix,
+           CACurrentMediaTime() - last.at < 120, flipRetyped(word: word, keys: keys, from: language) { return }
         // Taken back and retyped with a key or two different: this person's correction, remembered.
         if personalFixable, PersonalFixes.isCorrection(longest: retypedFrom, final: session.keys) {
             let n = PersonalFixes.record(wrong: retypedFrom, right: session.keys)
@@ -1019,6 +1033,51 @@ final class KeyboardViewController: UIInputViewController {
             if !sensitive { SlipLog.write("FIX \(word) → \(fix)") }
             if replaceWord(with: fix) { pendingCorrection = (word, fix, true) }
         }
+    }
+
+    /// 지우고 똑같이 다시 친 단어를 다른 언어로 (영어 ↔ 한국어) 바꾸고 엔진에 기억시킨다.
+    /// 두 번 알려 줘서 바로 "확실히" 기억 (다음부터 그 키는 처음부터 그 언어). ⌫ 바로 누르면 취소.
+    private func flipRetyped(word: String, keys: String, from: Language?) -> Bool {
+        guard Self.preferences?.autocorrect != false, keys.count >= 2, keys.count <= 20,
+              keys.allSatisfy({ $0.isASCII && $0.isLetter }) else { return false }
+        let to: Language, text: String
+        switch from {
+        case .english?:
+            // 한글로 깨끗이 맞아야 (모음만 남거나 이상한 낱자 없이): ㄱㅊ은데처럼 앞 자음은 괜찮다
+            guard let composed = HangulComposer.compose(keys: keys) else { return false }
+            let chars = Array(composed.text)
+            let firstSyllable = chars.firstIndex { ("가"..."힣").contains($0) } ?? chars.count
+            let leading = chars[..<firstSyllable], rest = chars[firstSyllable...]
+            guard !rest.isEmpty || leading.count >= 2,
+                  leading.allSatisfy({ ("ㄱ"..."ㅎ").contains($0) }),
+                  rest.allSatisfy({ ("가"..."힣").contains($0) }) else { return false }
+            (to, text) = (.korean, composed.text)
+        case .korean?, .mixed?:
+            (to, text) = (.english, keys)
+        default:
+            return false
+        }
+        guard text != word, replaceWord(with: text) else { return false }
+        let engine = session.engine
+        engine.learn(keys, as: to, engineChoice: from)
+        engine.learn(keys, as: to, engineChoice: from)
+        pendingFlip = (keys, word, text, from ?? .english, to)
+        TraceLog.write("RETYPE-LANG \(word) → \(text)")
+        SlipLog.write("LANG \(word) → \(text)")
+        lastTyped = nil
+        return true
+    }
+
+    /// 바꾼 바로 다음 ⌫: 원래 단어로 되돌리고 기억도 지운다.
+    private func undoFlip(_ f: (keys: String, word: String, fix: String, from: Language, to: Language)) -> Bool {
+        guard session.keys.isEmpty, justCorrected(f.fix) else { return false }
+        let ctx = textDocumentProxy.documentContextBeforeInput ?? ""
+        let tail = ctx.hasSuffix(f.fix) ? "" : String(ctx.last.map { String($0) } ?? "")
+        for _ in 0..<(f.fix.count + tail.count) { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(f.word + tail)
+        session.engine.learn(f.keys, as: f.from, engineChoice: f.to)
+        SlipLog.write("LANG-UNDO \(f.fix) → \(f.word)")
+        return true
     }
 
     /// A touch near the edge of a letter key, mid-word: the neighbor wins when it makes the word
