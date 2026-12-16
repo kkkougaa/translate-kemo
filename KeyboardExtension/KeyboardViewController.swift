@@ -118,6 +118,7 @@ final class KeyboardViewController: UIInputViewController {
     }()
     private weak var barView: UIStackView?
     private var loggedTopGap: CGFloat = -1
+    private var loggedNoGap = false
 
     /// 우리 키보드 위쪽에 iOS 가 비워 둔 여백 (키보드 판 위 끝 ~ 우리 화면 위 끝). 잴 수 없으면 nil.
     private func topGapAboveKeyboard() -> CGFloat? {
@@ -141,6 +142,17 @@ final class KeyboardViewController: UIInputViewController {
         if let above, abs(above - loggedTopGap) > 0.5 {
             loggedTopGap = above
             SlipLog.write(String(format: "TOPGAP above=%.1f view=%.1f", above, view.bounds.height))
+        }
+        if above == nil, !loggedNoGap, view.window != nil {
+            // 못 잰 경우도 한 번은 남긴다: 위로 올라가며 각 칸의 위 끝·높이
+            loggedNoGap = true
+            var parts: [String] = [], a: UIView? = view, depth = 0
+            while let v = a, depth < 7 {
+                parts.append(String(format: "%@ y=%.1f h=%.1f", String(describing: type(of: v)),
+                                    v.convert(CGPoint.zero, to: nil).y, v.bounds.height))
+                a = v.superview; depth += 1
+            }
+            SlipLog.write("TOPGAP none " + parts.joined(separator: " | "))
         }
         guard let above else { return } // 못 재면 기본값 그대로
         let gap = min(max(above, 0), 24)
