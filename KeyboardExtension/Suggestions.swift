@@ -80,7 +80,7 @@ struct Suggestions: Equatable {
         let range = NSRange(location: 0, length: (word as NSString).length)
         let known = checker.completions(forPartialWordRange: range, in: word, language: "ko_KR") ?? []
         let completions = Array(known.filter { $0 != word }.prefix(2))
-        guard word.count >= 2, !model.isVocabularyWord(word), known.isEmpty,
+        guard word.count >= 2, !model.isVocabularyWord(word), known.isEmpty, !hasKnownStem(word, model),
               HangulComposer.compose(keys: keys)?.isBroken == false else { return Suggestions(words: completions) }
         // Fixes ranked: a word seen in real text first, then by how common its syllables are.
         var keysOf: [String: String] = [:]
@@ -99,9 +99,15 @@ struct Suggestions: Equatable {
     /// translate-kemo: 두 군데 틀린 한국어 (스페이스에서만, 한 군데 실수로 못 찾았을 때).
     /// 옆 키·순서 바뀜·한 번 더 눌림을 두 번 겹쳐 만든 단어 중 자막에 많이 나온 것 하나.
     /// 너무 드문 단어(30번 미만)로는 안 바꾼다. 키 3~10개만 (길면 경우가 너무 많아 느려진다).
+    /// 너무 고쳐서(장음 → 방금, 오타가 → 노아가) 조건을 세게: 친 글자에 실제로 거의 안 쓰는 음절이
+    /// 있을 때만 (장·음·오·타·가처럼 흔한 음절로만 된 건 사전에 없어도 안 고친다), 조사·어미를 떼면
+    /// 아는 낱말이면 안 고친다, iOS 사전이 아는 낱말도 안 고친다.
     static func koreanTwoSlips(word: String, keys: String, model: KoreanModel) -> String? {
         guard (3...10).contains(keys.count), word.count >= 2, !model.isVocabularyWord(word),
+              word.contains(where: { isOdd($0, model) }), !hasKnownStem(word, model),
               HangulComposer.compose(keys: keys)?.isBroken == false else { return nil }
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        guard (checker.completions(forPartialWordRange: range, in: word, language: "ko_KR") ?? []).isEmpty else { return nil }
         var seen = Set<String>([keys])
         var best: (word: String, count: Int)?
         for k1 in oneSlip(keys) where seen.insert(k1).inserted {
@@ -135,6 +141,22 @@ struct Suggestions: Equatable {
             }
         }
         return Suggestions(words: Array(words.prefix(3)), keys: keysOf)
+    }
+
+    /// 거의 안 쓰는 음절 (자막·말뭉치에 없다시피 한 것: 쟝, 뭥, 녀ㄹ 같은 손가락 실수에서 나오는 것)
+    static func isOdd(_ syllable: Character, _ model: KoreanModel) -> Bool {
+        !model.knowsSyllable(syllable) || model.syllableLogProbability(syllable) <= -10.5
+    }
+
+    /// 뒤에 붙은 조사·어미를 떼면 아는 낱말인가 (오타가 → 오타, 장음은 → 장음)
+    static func hasKnownStem(_ word: String, _ model: KoreanModel) -> Bool {
+        let endings = ["으로써", "에서는", "으로", "에서", "한테", "까지", "부터", "처럼", "보다", "이랑", "라고", "이라",
+                       "가", "이", "는", "은", "를", "을", "에", "도", "로", "와", "과", "의", "만", "랑", "요", "야", "고", "지", "다", "께"]
+        for e in endings where word.count > e.count && word.hasSuffix(e) {
+            let stem = String(word.dropLast(e.count))
+            if model.isVocabularyWord(stem) || model.vocabularyCount(stem) > 0 { return true }
+        }
+        return false
     }
 
     private static func syllableScore(_ word: String, _ model: KoreanModel) -> Double {

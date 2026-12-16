@@ -45,6 +45,9 @@ final class KoreanTypingTests: XCTestCase {
 
     @MainActor func testTwoSlips() {
         let model = heuristic.korean
+        // 흔한 음절로만 된 진짜 낱말·조사 붙은 말은 안 고친다 (장음 → 방금, 오타가 → 노아가 였다)
+        XCTAssertNil(Suggestions.koreanTwoSlips(word: "장음", keys: "wkddma", model: model))
+        XCTAssertNil(Suggestions.koreanTwoSlips(word: "오타가", keys: "dhxkrk", model: model))
         // 안녕하세요 의 두 군데 실수: dkssudgktpdy → dlssudgktpdy(ㅏ→ㅣ) + gk→gl
         let start = CACurrentMediaTime()
         let fix = Suggestions.koreanTwoSlips(word: "익녕하세요", keys: "dlrsudgktpdy", model: model)
