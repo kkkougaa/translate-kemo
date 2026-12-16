@@ -67,6 +67,8 @@ final class KeyboardViewController: UIInputViewController {
     /// Same engine stack as Seamtype's macOS Runtime: learned corrections, then mixed words
     /// (github에, githubで), then the heuristic. The user's language order weights the heuristic.
     static func makeHeuristic(preferences: LanguagePreferences) -> HeuristicEngine {
+        // 신조어·채팅 말과 맞춤법 사전의 바른 말은 맞는 단어로 (오타로 고치지 않게)
+        KoreanModel.extraWords = KoreanSpellFix.knownWords
         let heuristic = HeuristicEngine(korean: korean, japanese: preferences.japanese ? JapaneseModel.shared : nil)
         heuristic.koreanOffset = preferences.koreanOffset
         heuristic.japaneseOffset += preferences.japaneseOffsetDelta
@@ -1006,7 +1008,12 @@ final class KeyboardViewController: UIInputViewController {
         let leftover = session.lastTrace?.decision.language == .japanese && word.contains(where: \.isASCII)
         // With the bar's suggestions off, the fix is looked up only here, on Space.
         let current = Self.preferences?.suggestions == false ? wordSuggestions()?.suggestions : suggestions
-        if let fix = personalFix() ?? current?.autocorrect ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
+        // 한 군데 실수로 못 찾은 한국어는 두 군데까지 (스페이스에서만 찾아서 치는 동안엔 안 느려진다)
+        let twoSlips = Self.preferences?.autocorrect != false && session.lastTrace?.decision.language == .korean
+            && current?.autocorrect == nil && personalFix() == nil
+            ? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
+            : nil
+        if let fix = personalFix() ?? current?.autocorrect ?? twoSlips ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
            !PersonalFixes.isVetoed(wrong: word, fix: fix) {
             TraceLog.write("AUTOCORRECT \(word) → \(fix)")
             if !sensitive { SlipLog.write("FIX \(word) → \(fix)") }

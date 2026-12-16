@@ -79,6 +79,7 @@ public struct KoreanModel: Sendable {
     /// and the heuristic's Korean word floor.
     public func isVocabularyWord(_ hangul: String) -> Bool {
         words.contains(hangul) || Self.contains(Self.lists.vocabulary, hangul) || Self.loanwords.contains(hangul) // REA: hashes
+            || Self.extraWords.contains(hangul)
     }
 
     /// Developer and product words the subtitles (2018) have fewer than `commonCount` times or not at
@@ -87,6 +88,27 @@ public struct KoreanModel: Sendable {
     /// goes in only when its keys spell no English word (`aor` 맥, `shtus` 노션; `ahr` 목 is left out
     /// as an everyday word in its own right), checked by running en_50k.txt and eval.tsv through
     /// `araso-cli --decide` before and after (AGENTS.md, wrong-split checks).
+    /// translate-kemo: 앱이 더하는 단어 (신조어·채팅 말). 맞는 단어로 쳐서 오타로 고치지 않는다.
+    nonisolated(unsafe) public static var extraWords: Set<String> = []
+
+    /// translate-kemo: 자주 쓰는 초성체. 단독(ㄱㅊ)이나 뒤에 글자가 붙어도(ㄱㅊ은데) 한국어로 읽는다.
+    /// 아무 자음 둘(ㅇㄱ = dr)까지 한국어로 보면 영어 단어가 망가져서, 실제로 쓰는 것만 둔다.
+    nonisolated(unsafe) public static var chatAbbreviations: Set<String> = Set("""
+        ㄱㅊ ㅇㅋ ㅇㅈ ㄴㄴ ㄱㄱ ㅊㅋ ㅂㅂ ㅎㅇ ㄱㅅ ㅅㄱ ㅁㅊ ㄹㅇ ㅈㄴ ㅇㄷ ㄷㄷ ㅈㅅ ㅎㄹ ㄱㄷ ㅃㅇ ㅂㅇ ㅈㅂ ㅊㅊ
+        ㄴㅇㅅ ㅇㅇㅇ ㅎㄷㄷ ㅇㅋㅇㅋ ㄱㅇㄷ ㅇㄱㄹㅇ ㅂㄷㅂㄷ ㅇㄴ ㅁㄹ ㄲㅈ ㅆㄱㄴ ㅈㄹ ㅅㅂ ㅂㅅ ㅇㅎ ㅋㄷ ㄱㅂㅈㄱ ㅇㅁㅇ
+        ㄷㅊ ㅁㅈ ㅁㅇ ㄴㅇ ㅇㅅㅇ ㄱㄴ ㄱㅎ ㅎㅂ ㄱㅁ ㄱㄹ ㅇㅂ ㅈㅇ ㄴㄷ ㅊㅊㅊ ㅍㅇㅌ ㄷㄱㄷㄱ ㅇㄱ ㅈㅁ ㅅㄹ
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    /// 맨 앞의 자음만 이어진 덩어리 (ㄱㅊ은데 → ㄱㅊ)
+    static func leadingJamo(_ units: [HangulComposer.Unit]) -> String {
+        var out = ""
+        for unit in units {
+            guard case .jamo(let j) = unit else { break }
+            out.append(j)
+        }
+        return out
+    }
+
     static let loanwords: Set<String> = Set("""
     깃허브 깃랩 깃 커밋 리베이스 리포 레포 이슈 린트 포맷 빌드 릴리스 롤백 핫픽스
     리액트 넥스트 뷰 스벨트 앵귤러 노드 타입스크립트 자바스크립트 파이썬 자바 스위프트 코틀린 러스트 고랭 닷넷 플러터 레일스 장고
@@ -361,6 +383,9 @@ public struct KoreanModel: Sendable {
     private func logProbability(_ composition: HangulComposer.Result, partial: Bool, useBigrams: Bool) -> Double {
         let units = composition.units
         let allChat = composition.isChat
+        // ㄱㅊ은데: 앞의 초성체는 채팅 자모로 친다
+        let lead = Self.leadingJamo(units)
+        let chatPrefix = KoreanLayout.current == .dubeolsik && Self.chatAbbreviations.contains(lead) ? lead.count : 0
         let multiSyllable = composition.syllables.count >= 2
         var total = 0.0
         for (i, unit) in units.enumerated() {
@@ -372,7 +397,7 @@ public struct KoreanModel: Sendable {
                     total += scoringSyllableLogProbability(s)
                 }
             case .jamo(let j):
-                if allChat {
+                if allChat || i < chatPrefix {
                     total += Self.chatJamoLogP
                 } else if partial && i == units.count - 1 && Jamo.isConsonant(j) {
                     total += Self.pendingConsonantLogP
@@ -408,6 +433,10 @@ extension HangulComposer.Result {
     /// pairs (`dr` → ㅇㄱ, `qt` → ㅂㅅ, `rs` → ㄱㄴ, `br` → ㅠㄱ) stay English.
     public var isChat: Bool {
         guard units.count >= 2 else { return false }
+        if KoreanLayout.current == .dubeolsik, units.count == KoreanModel.leadingJamo(units).count,
+           KoreanModel.chatAbbreviations.contains(KoreanModel.leadingJamo(units)) {
+            return true
+        }
         if KoreanLayout.current == .dubeolsik,
            units == [.jamo("ㄱ"), .jamo("ㅅ")] || units == [.jamo("ㅈ"), .jamo("ㅅ")] {
             return true

@@ -96,6 +96,24 @@ struct Suggestions: Equatable {
         return Suggestions(words: Array(fixes.prefix(2)), autocorrect: fixes.first, keys: keysOf)
     }
 
+    /// translate-kemo: 두 군데 틀린 한국어 (스페이스에서만, 한 군데 실수로 못 찾았을 때).
+    /// 옆 키·순서 바뀜·한 번 더 눌림을 두 번 겹쳐 만든 단어 중 자막에 많이 나온 것 하나.
+    /// 너무 드문 단어(30번 미만)로는 안 바꾼다. 키 3~10개만 (길면 경우가 너무 많아 느려진다).
+    static func koreanTwoSlips(word: String, keys: String, model: KoreanModel) -> String? {
+        guard (3...10).contains(keys.count), word.count >= 2, !model.isVocabularyWord(word),
+              HangulComposer.compose(keys: keys)?.isBroken == false else { return nil }
+        var seen = Set<String>([keys])
+        var best: (word: String, count: Int)?
+        for k1 in oneSlip(keys) where seen.insert(k1).inserted {
+            for k2 in oneSlip(k1) where seen.insert(k2).inserted {
+                guard let w = HangulComposer.compose(keys: k2), w.strayJamo.isEmpty, w.text.count == word.count else { continue }
+                let n = model.vocabularyCount(w.text)
+                if n >= 30, n > (best?.count ?? 0) { best = (w.text, n) }
+            }
+        }
+        return best?.word
+    }
+
     /// Words one neighbor key away from a word that is itself fine, where `near` says the touch at
     /// that key lay close to the neighbor (Kej's nearby-key suggestions): offered, never put in.
     static func nearby(keys: String, korean: KoreanModel?, english: EnglishModel?, near: (Int, Character) -> Bool) -> Suggestions {
