@@ -1,4 +1,5 @@
 import AudioToolbox
+import CoreText
 import SeamtypeCore
 import UIKit
 
@@ -101,7 +102,18 @@ final class KeyboardViewController: UIInputViewController {
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
     /// ponytail: one factor for every iPad size, per-model numbers if one looks off.
     private static var scale: CGFloat = 1
-    private static func font(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size * scale) }
+    private static func font(_ size: CGFloat) -> UIFont { pretendard(size * scale) }
+
+    /// translate-kemo: 키 글씨는 Pretendard(OFL, Fonts/). 확장 번들(테스트에선 테스트 번들)에서 처음 한 번 등록한다.
+    private static let registeredPretendard: Bool = {
+        guard let url = Bundle(for: KeyboardViewController.self).url(forResource: "Pretendard-Regular", withExtension: "otf") else { return false }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return true
+    }()
+    static func pretendard(_ size: CGFloat) -> UIFont {
+        _ = registeredPretendard
+        return UIFont(name: "Pretendard-Regular", size: size) ?? .systemFont(ofSize: size)
+    }
     private var currentScale: CGFloat {
         traitCollection.userInterfaceIdiom == .pad && traitCollection.horizontalSizeClass == .regular ? 1.3 : 1
     }
@@ -559,11 +571,14 @@ final class KeyboardViewController: UIInputViewController {
         hint?.text = shifted ? letter.uppercased() : String(letter)
         button.configuration?.attributedSubtitle = nil
         if numbers {
+            button.configuration?.contentInsets = .zero
             button.configuration?.attributedTitle = Self.functionTitle(String(symbol(letter)!), size: 22)
             return
         }
         let jamo = Self.jamo[letter].map { shifted ? ($0.1 ?? $0.0) : $0.0 } ?? String(letter)
-        button.configuration?.attributedTitle = AttributedString(jamo, attributes: .init([.font: UIFont.systemFont(ofSize: 23 * Self.scale)]))
+        button.configuration?.attributedTitle = AttributedString(jamo, attributes: .init([.font: Self.font(23)]))
+        // 왼쪽 위 영문과 겹치지 않게 자모를 조금 아래로 (가운데에서 4pt)
+        button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 8 * Self.scale, leading: 0, bottom: 0, trailing: 0)
     }
 
     /// 기본 키보드에 쓰인 글자 (영문 키 이름 → 보이는 글)
