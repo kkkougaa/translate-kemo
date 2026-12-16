@@ -958,11 +958,11 @@ final class KeyboardViewController: UIInputViewController {
             autocorrect()
             key = .printable(" ")
         case "return":
-            // Japanese being typed: return takes the first candidate (highlighted), like the
-            // system keyboard; the kana alone stays a tap on that candidate away.
-            if let first = session.typingCandidates.first {
-                TraceLog.write("KEY return → \(first.text)")
-                session.choose(typing: first, client: client)
+            // 일본어를 치는 중: 엔터는 친 히라가나 그대로 확정 (맨 앞 추천이 히라가나라서)
+            if !session.typingCandidates.isEmpty {
+                TraceLog.write("KEY return → kana \(client.marked)")
+                session.commit(client: client)
+                forgetTouches()
                 refreshCandidates()
                 return
             }
@@ -1371,9 +1371,19 @@ final class KeyboardViewController: UIInputViewController {
         pendingCandidates = nil
         entries = []
         let conversion = session.conversion
-        let candidates = conversion?.candidates ?? Array(session.typingCandidates.prefix(30))
+        var candidates = conversion?.candidates ?? Array(session.typingCandidates.prefix(30))
+        // 일본어를 치는 중: 맨 앞은 친 히라가나 그대로 (고른 칸), 한자 후보는 그 뒤에
+        let kana = conversion == nil && !candidates.isEmpty ? client.marked : ""
+        if !kana.isEmpty {
+            candidates.removeAll { $0.text == kana }
+            addCandidate(kana, selected: true) { [unowned self] in
+                session.commit(client: client)
+                forgetTouches()
+                refreshCandidates()
+            }
+        }
         for (index, candidate) in candidates.enumerated() {
-            addCandidate(candidate.text, selected: index == (conversion?.selected ?? 0)) { [unowned self] in
+            addCandidate(candidate.text, selected: kana.isEmpty && index == (conversion?.selected ?? 0)) { [unowned self] in
                 if conversion != nil {
                     session.choose(index, client: client)
                 } else {
