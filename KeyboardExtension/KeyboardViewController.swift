@@ -142,13 +142,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// What the letter keys type in 123 mode, like the system keyboard's first symbol page.
-    static let symbols: [Character: Character] = Dictionary(uniqueKeysWithValues: zip(
-        "qwertyuiopasdfghjklzxcvbnm", "1234567890-/:;()₩&@.,?!'\"~"))
+    /// 앱의 "기호 자리 바꾸기" 에서 바꿀 수 있다 (SymbolLayout, 기본값은 위와 같다)
+    static var symbols: [Character: Character] = SymbolLayout.map(0)
     /// The second symbol page (#+=), reached from 123 by the key in the shift position, like the
     /// system keyboard: brackets and math up top, then more symbols; the punctuation row is the
     /// same as the first page.
-    static let symbols2: [Character: Character] = Dictionary(uniqueKeysWithValues: zip(
-        "qwertyuiopasdfghjklzxcvbnm", "[]{}#%^*+=" + "_\\|~<>$€£" + ".,?!'\"~"))
+    static var symbols2: [Character: Character] = SymbolLayout.map(1)
     /// The symbol a letter types now: the second page when it is showing, else the first.
     private func symbol(_ letter: Character) -> Character? { (secondSymbols ? Self.symbols2 : Self.symbols)[letter] }
 
@@ -358,6 +357,7 @@ final class KeyboardViewController: UIInputViewController {
             // 영문 글자: 흐리게 / 진하게 / 진하게 + 굵게 (설정)
             Self.hintStyle = KeyFeedback.hintStyle
             Self.loadCorrection()
+            (Self.symbols, Self.symbols2) = (SymbolLayout.map(0), SymbolLayout.map(1))
             Self.iconColor = theme == nil
                 ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.80, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
                 : Self.textColor.withAlphaComponent(0.75)

@@ -64,6 +64,7 @@ struct TLKeyboardPage: View {
                 Toggle("붙여넣기 아이콘", isOn: $preferences.clipboardChip)
                 Toggle("클립보드 기록", isOn: $preferences.clipHistory)
                 if preferences.clipHistory { NavigationLink("클립보드 기록 보기") { TLClipHistoryPage() } }
+                NavigationLink("기호 자리 바꾸기") { TLSymbolLayoutPage() }
             } header: {
                 Text("키보드")
             } footer: {
@@ -640,5 +641,101 @@ struct TLClipHistoryPage: View {
         }
         .navigationTitle("클립보드 기록")
         .onAppear { items = ClipHistory.load() }
+    }
+}
+
+// MARK: 기호 자리 바꾸기
+
+/// 123·#+= 자판의 기호 자리: 키 하나를 누르고 다른 키를 누르면 서로 바뀌고, 고른 키엔 아무 기호나 직접 넣을 수 있다.
+struct TLSymbolLayoutPage: View {
+    @State private var page = 0
+    @State private var symbols: [[Character]] = [SymbolLayout.load(0), SymbolLayout.load(1)]
+    @State private var picked: Int?
+    @State private var typed = ""
+
+    var body: some View {
+        List {
+            Section {
+                Picker("자판", selection: $page) {
+                    Text("123").tag(0)
+                    Text("#+=").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: page) { _ in picked = nil }
+
+                VStack(spacing: 8) {
+                    ForEach(SymbolLayout.rows.indices, id: \.self) { r in
+                        HStack(spacing: 5) {
+                            ForEach(SymbolLayout.rows[r], id: \.self) { letter in
+                                key(SymbolLayout.letters.firstIndex(of: letter)!)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+            } footer: {
+                Text("키 하나를 누르고 다른 키를 누르면 두 기호 자리가 바뀌어요. 고른 키엔 아래 칸에 원하는 기호를 직접 넣을 수도 있어요. 키보드를 띄워 둔 채로 바꾸면 바로 반영돼요.")
+            }
+
+            if let picked {
+                Section {
+                    HStack {
+                        Text("\(String(SymbolLayout.letters[picked]).uppercased()) 자리")
+                        Spacer()
+                        TextField(String(symbols[page][picked]), text: $typed)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                            .onChange(of: typed) { new in
+                                guard let c = new.last else { return }
+                                symbols[page][picked] = c
+                                save()
+                                typed = ""
+                            }
+                    }
+                } header: {
+                    Text("직접 넣기")
+                }
+            }
+
+            Section {
+                Button("기본 자리로 되돌리기", role: .destructive) {
+                    SymbolLayout.reset()
+                    symbols = [SymbolLayout.load(0), SymbolLayout.load(1)]
+                    picked = nil
+                    KeyboardLive.bump()
+                }
+            }
+        }
+        .navigationTitle("기호 자리 바꾸기")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func key(_ i: Int) -> some View {
+        let selected = picked == i
+        Button {
+            if let p = picked, p != i {
+                symbols[page].swapAt(p, i)
+                save()
+                picked = nil
+                Haptics.light()
+            } else {
+                picked = selected ? nil : i
+                typed = ""
+            }
+        } label: {
+            Text(String(symbols[page][i]))
+                .font(.system(size: 20))
+                .frame(width: 30, height: 40)
+                .background(selected ? Color.tlAccent.opacity(0.25) : Color(UIColor.secondarySystemBackground),
+                            in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color.tlAccent : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func save() {
+        SymbolLayout.save(page, symbols[page])
+        KeyboardLive.bump()
     }
 }
