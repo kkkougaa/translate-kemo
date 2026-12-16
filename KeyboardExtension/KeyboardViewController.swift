@@ -276,6 +276,7 @@ final class KeyboardViewController: UIInputViewController {
         updateReturnKey()
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
+        Self.haptic.set(style: KeyHaptics.savedStyle)
         Self.haptic.set(strength: KeyFeedback.hapticStrength)
         if !counted { counted = true; Self.alive += 1 }
         TraceLog.write("APPEAR \(TraceLog.footprint) alive=\(Self.alive) \(current.order.map(\.rawValue)) host=\(textDocumentProxy.documentContextBeforeInput ?? "nil")")
@@ -352,6 +353,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
+        Self.haptic.set(style: KeyHaptics.savedStyle)
         Self.haptic.set(strength: KeyFeedback.hapticStrength)
         session.commit(client: client)
         dropKeys()

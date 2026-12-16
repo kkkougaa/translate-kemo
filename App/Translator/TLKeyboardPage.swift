@@ -12,6 +12,8 @@ struct TLKeyboardPage: View {
     @AppStorage(KeyFeedback.soundKey, store: LanguagePreferences.defaults) private var sound = true
     @AppStorage(KeyFeedback.hapticsKey, store: LanguagePreferences.defaults) private var haptics = true
     @AppStorage(KeyFeedback.hapticStrengthKey, store: LanguagePreferences.defaults) private var hapticStrength = 1.0
+    @AppStorage(KeyHaptics.styleKey, store: LanguagePreferences.defaults) private var hapticStyle = KeyHaptics.Style.tap.rawValue
+    @State private var hapticPreview = KeyHaptics()
 
     var body: some View {
         Form {
@@ -113,18 +115,46 @@ struct TLKeyboardPage: View {
                 Toggle("키 소리", isOn: $sound)
                 Toggle("햅틱", isOn: $haptics)
                 if haptics {
+                    ForEach(KeyHaptics.Style.allCases) { style in
+                        Button {
+                            hapticStyle = style.rawValue
+                            KeyboardLive.bump()
+                            hapticPreview.set(style: style)
+                            hapticPreview.set(strength: hapticStrength)
+                            hapticPreview.prepare()
+                            // 글자 키 세 번 + 스페이스 한 번처럼 느껴 보기
+                            for (n, kind) in [KeyHaptics.Kind.letter, .letter, .letter, .function].enumerated() {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12 * Double(n)) { hapticPreview.play(kind) }
+                            }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(style.title).foregroundStyle(.primary)
+                                    Text(style.detail).font(.tl(size: 12)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if hapticStyle == style.rawValue { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                            }
+                        }
+                    }
+                    if KeyHaptics.Style(rawValue: hapticStyle)?.adjustable != false {
                     HStack {
                         Text("세기")
                         Slider(value: $hapticStrength, in: 0.5...1.5, step: 0.1) { editing in
-                            if !editing { KeyboardLive.bump() }
+                            if !editing {
+                                KeyboardLive.bump()
+                                hapticPreview.set(strength: hapticStrength)
+                                hapticPreview.play(.letter)
+                            }
                         }
                         Text(String(format: "%.1f", hapticStrength)).monospacedDigit().foregroundStyle(.secondary)
+                    }
                     }
                 }
             } header: {
                 Text("키 피드백")
             } footer: {
-                Text("소리는 무음 모드에서 안 나요. 햅틱은 전체 접근 허용이 필요해요.")
+                Text("소리는 무음 모드에서 안 나요. 햅틱은 전체 접근 허용이 필요해요. 진동 종류를 누르면 바로 느껴 볼 수 있어요. 기본 키보드 진동 값은 공개된 게 없어서 직접 비교해서 골라 주세요.")
             }
 
             Section("써 보기") {
