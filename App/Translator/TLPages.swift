@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UIKit
 
 // 서랍과 서랍에서 여는 페이지들 (기록 · 용어집 · 설정 · 말투 관리 · 피드백 칩)
@@ -172,39 +173,104 @@ struct TLHistoryPage: View {
     let onPick: (HistoryItem) -> Void
     @State private var askClear = false
     @State private var query = ""
+    @State private var filter = Filter.all
 
-    private static let fmt: DateFormatter = {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "전체", fromKo = "한국어에서", toKo = "한국어로", pinned = "고정"
+        var id: String { rawValue }
+    }
+
+    private static let time: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "ko_KR")
-        f.dateFormat = "M월 d일 a h:mm"
+        f.dateFormat = "a h:mm"
         return f
     }()
 
-    /// 원문·번역 어디에 있든 찾는다
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.dateFormat = "M월 d일"
+        return f
+    }()
+
     private var shown: [HistoryItem] {
-        let q = query.trimmed
-        guard !q.isEmpty else { return store.history }
-        return store.history.filter { $0.src.localizedCaseInsensitiveContains(q) || $0.tgt.localizedCaseInsensitiveContains(q) }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.history.filter { h in
+            switch filter {
+            case .all: break
+            case .fromKo: if h.srcName != "한국어" { return false }
+            case .toKo: if h.tgtName != "한국어" { return false }
+            case .pinned: if h.pin != true { return false }
+            }
+            return q.isEmpty || h.src.lowercased().contains(q) || h.tgt.lowercased().contains(q)
+        }
     }
-    private var pinned: [HistoryItem] { shown.filter(\.pinned) }
-    private var rest: [HistoryItem] { shown.filter { !$0.pinned } }
+
+    /// 고정 / 오늘 / 어제 / 이번 주 / N월 — 웹 판과 같은 묶음
+    private var groups: [(title: String, items: [HistoryItem])] {
+        let cal = Calendar.current
+        let now = Date()
+        var order: [String] = []
+        var by: [String: [HistoryItem]] = [:]
+        for h in shown {
+            let d = Date(timeIntervalSince1970: h.ts / 1000)
+            let key: String
+            if h.pin == true && filter != .pinned { key = "고정" }
+            else if cal.isDateInToday(d) { key = "오늘" }
+            else if cal.isDateInYesterday(d) { key = "어제" }
+            else if let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: now)).day, days < 7 { key = "이번 주" }
+            else if cal.isDate(d, equalTo: now, toGranularity: .year) { key = "\(cal.component(.month, from: d))월" }
+            else { key = "\(cal.component(.year, from: d))년 \(cal.component(.month, from: d))월" }
+            if by[key] == nil { order.append(key) }
+            by[key, default: []].append(h)
+        }
+        // 고정은 늘 맨 위
+        if let i = order.firstIndex(of: "고정"), i > 0 { order.insert(order.remove(at: i), at: 0) }
+        return order.map { ($0, by[$0] ?? []) }
+    }
 
     var body: some View {
         List {
-            if store.history.isEmpty {
-                empty("아직 번역 기록이 없어요")
-            } else if shown.isEmpty {
-                empty("'\(query.trimmed)' 이(가) 든 기록이 없어요")
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Filter.allCases) { f in
+                            Button {
+                                Haptics.light()
+                                withAnimation(.easeOut(duration: 0.18)) { filter = f }
+                            } label: {
+                                Text(f.rawValue)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(filter == f ? Color.tlOnAccent : Color.primary)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 34)
+                                    .background(filter == f ? Color.tlAccent : Color.tlFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
             }
-            if !pinned.isEmpty {
-                Section("고정") { ForEach(pinned) { row($0) } }
+
+            if shown.isEmpty {
+                Text(emptyText)
+                    .foregroundStyle(Color.tlText3)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                    .listRowBackground(Color.clear)
             }
-            if !rest.isEmpty {
-                Section(pinned.isEmpty ? "" : "기록") { ForEach(rest) { row($0) } }
+
+            ForEach(groups, id: \.title) { g in
+                Section(g.title) {
+                    ForEach(g.items) { h in row(h) }
+                }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "원문·번역 찾기")
-        .animation(.snappy(duration: 0.25), value: store.history)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "기록 검색")
         .navigationTitle("번역 기록")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -216,31 +282,35 @@ struct TLHistoryPage: View {
         .confirmationDialog("번역 기록을 모두 지울까요?", isPresented: $askClear, titleVisibility: .visible) {
             Button("전체 삭제", role: .destructive) { store.clearHistory() }
         }
+        .onAppear { query = ""; filter = .all }
     }
 
-    private func empty(_ text: String) -> some View {
-        Text(text)
-            .foregroundStyle(Color.tlText3)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
-            .listRowBackground(Color.clear)
+    private var emptyText: String {
+        if store.history.isEmpty { return "아직 번역 기록이 없어요" }
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "찾는 기록이 없어요" }
+        switch filter {
+        case .pinned: return "고정한 기록이 없어요. 기록을 왼쪽으로 밀면 고정할 수 있어요"
+        default: return "이 조건에 맞는 기록이 없어요"
+        }
     }
 
     private func row(_ h: HistoryItem) -> some View {
         Button { Haptics.light(); onPick(h) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 7) {
-                    if h.pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.tlAccentDark)
-                    }
                     Text("\(h.srcName) → \(h.tgtName)")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.tlAccentDark)
-                    Text(Self.fmt.string(from: Date(timeIntervalSince1970: h.ts / 1000)))
+                    Text(stamp(h))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.tlText3)
+                    Spacer(minLength: 0)
+                    if h.pin == true {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.tlAccent)
+                            .accessibilityLabel("고정됨")
+                    }
                 }
                 Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
                 Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
@@ -250,20 +320,30 @@ struct TLHistoryPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { store.deleteHistory(h) } label: { Label("삭제", systemImage: "trash") }
-        }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button { Haptics.light(); store.togglePin(h) } label: {
-                Label(h.pinned ? "고정 풀기" : "고정", systemImage: h.pinned ? "pin.slash" : "pin")
+            Button {
+                Haptics.light()
+                withAnimation { store.togglePin(h.id) }
+            } label: {
+                Label(h.pin == true ? "고정 풀기" : "고정", systemImage: h.pin == true ? "pin.slash" : "pin")
             }
-            .tint(.tlAccent)
+            .tint(Color.tlAccent)
         }
         .contextMenu {
-            Button { store.togglePin(h) } label: { Label(h.pinned ? "고정 풀기" : "고정", systemImage: h.pinned ? "pin.slash" : "pin") }
-            Button { UIPasteboard.general.string = h.tgt } label: { Label("번역 복사", systemImage: "doc.on.doc") }
-            Button(role: .destructive) { store.deleteHistory(h) } label: { Label("삭제", systemImage: "trash") }
+            Button {
+                withAnimation { store.togglePin(h.id) }
+            } label: {
+                Label(h.pin == true ? "고정 풀기" : "고정", systemImage: h.pin == true ? "pin.slash" : "pin")
+            }
         }
+    }
+
+    /// 오늘·어제·이번 주는 시각만, 그보다 오래된 건 날짜까지
+    private func stamp(_ h: HistoryItem) -> String {
+        let d = Date(timeIntervalSince1970: h.ts / 1000)
+        let cal = Calendar.current
+        let recent = (cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: Date())).day ?? 99) < 7
+        return recent ? Self.time.string(from: d) : "\(Self.day.string(from: d)) \(Self.time.string(from: d))"
     }
 }
 
@@ -358,6 +438,9 @@ struct TLSettingsPage: View {
     @State private var checking = ""
     @ObservedObject private var audio = TLAudio.shared
     @State private var previewLoading = false
+    @ObservedObject private var plamo = TLPlamo.shared
+    @State private var plamoPicking = false
+    @State private var plamoConfirmDelete = false
 
     /// 고른 목소리·스타일로 짧은 문장을 들려준다
     private func previewVoice() {
@@ -525,16 +608,24 @@ struct TLSettingsPage: View {
 
     private var translatePage: some View {
         Form {
+            engineSection
+            plamoSection
             Section {
-                LabeledContent("번역 모델") {
+                LabeledContent("Gemini 모델") {
                     TextField(TLStore.defaultModel, text: $store.model)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
                 Toggle("Thinking 모드", isOn: $store.thinking)
+                    .disabled(store.engine == "plamo")
                 Toggle("우선 처리", isOn: $store.priority)
+                    .disabled(store.engine == "plamo")
                 Toggle("입력 언어 자동 감지", isOn: $store.autoDetect)
+            } footer: {
+                if store.engine == "plamo" {
+                    Text("번역을 PLaMo(기기 안)로 하면 Thinking · 우선 처리는 꺼진 채로 가요 (코멘트·피드백·사진도).")
+                }
             }
             Section {
                 Picker("결과 글자 크기", selection: $rsize) {
@@ -554,10 +645,90 @@ struct TLSettingsPage: View {
         }
         .tint(.tlAccent)
         .navigationTitle("번역")
+        .fileImporter(isPresented: $plamoPicking, allowedContentTypes: [.data]) { r in
+            if case .success(let url) = r { plamo.importModel(from: url) }
+        }
+        .confirmationDialog("PLaMo 모델 파일을 지울까요?", isPresented: $plamoConfirmDelete, titleVisibility: .visible) {
+            Button("지우기", role: .destructive) { plamo.removeModel() }
+        }
         .onAppear {
             loaded = false
             banned = store.banned(tgtLang)
             DispatchQueue.main.async { loaded = true }
+        }
+    }
+
+    // MARK: 번역 엔진
+
+    /// 기능마다 어느 모델을 쓸지
+    private var engineSection: some View {
+        Section {
+            enginePicker("번역", $store.engine, other: ("gemini", "Gemini"))
+            enginePicker("역번역", $store.engineBack, other: ("gemini", "Gemini"))
+            enginePicker("화면 소리 번역", $store.engineScreen, other: ("soniox", "Soniox"))
+            LabeledContent("기본 번역 앱 · 공유 시트", value: "Gemini")
+            LabeledContent("코멘트 · 피드백 · 사진 · 독음", value: "Gemini")
+        } header: {
+            Text("기능별 모델")
+        } footer: {
+            Text("PLaMo 는 기기 안에서 돌아서 빠르고 인터넷이 없어도 돼요. 모델 파일이 없으면 다른 쪽으로 돌아가요. "
+                 + "화면 소리 번역을 PLaMo 로 하면 받아쓰기만 Soniox 가 하고 한국어 번역은 기기 안에서 해요. "
+                 + "말투는 일본어 '정중하게'·'20대 남성'이 확실히 반영되고, 나머지 말투·캐릭터·추가 요청은 참고로만 넘겨요.")
+        }
+    }
+
+    private func enginePicker(_ title: String, _ value: Binding<String>, other: (tag: String, label: String)) -> some View {
+        Picker(title, selection: value) {
+            Text(other.label).tag(other.tag)
+            Text("PLaMo").tag("plamo")
+        }
+        .pickerStyle(.menu)
+    }
+
+    private var plamoSection: some View {
+        Section {
+            if !TLPlamoEngine.compiled {
+                Text("이 빌드에는 기기 안 번역 엔진이 들어 있지 않아요.")
+                    .foregroundStyle(Color.tlRed)
+            }
+            LabeledContent("모델 파일") {
+                Text(plamo.installed ? (plamo.fileName.isEmpty ? "model.gguf" : plamo.fileName) : "없음")
+                    .foregroundStyle(plamo.installed ? Color.primary : Color.tlRed)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if plamo.installed {
+                LabeledContent("크기") {
+                    Text(ByteCountFormatter.string(fromByteCount: plamo.fileSize, countStyle: .file)
+                         + (plamo.sizeLabel.isEmpty ? "" : " · " + plamo.sizeLabel))
+                }
+            }
+            Button {
+                plamoPicking = true
+            } label: {
+                HStack {
+                    Text(plamo.installed ? "다른 모델로 바꾸기" : "모델 파일 가져오기")
+                    Spacer()
+                    if plamo.importing { ProgressView() }
+                }
+            }
+            .disabled(plamo.importing)
+            if let msg = plamo.message {
+                Text(msg).font(.system(size: 14)).foregroundStyle(Color.tlText2)
+            }
+            if plamo.installed {
+                Button("모델 지우기", role: .destructive) { plamoConfirmDelete = true }
+                    .disabled(plamo.importing)
+            }
+        } header: {
+            Text("PLaMo 3 Translate")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Hugging Face 에서 GGUF 파일을 받아 파일 앱에 저장한 뒤 가져오세요. 앱 안으로 복사하니 가져온 뒤엔 원본을 지워도 돼요.")
+                Text("추천: plamo-3-translate-2b-GGUF 의 Q4_K_M (1.81GB). 가볍게: 0.8b-GGUF 의 Q4_K_M (0.57GB).")
+                Link("Hugging Face 에서 받기", destination: TLPlamo.collectionURL)
+                Text("PLaMo Community License — 개인·비상업 이용은 무료예요.")
+            }
         }
     }
 

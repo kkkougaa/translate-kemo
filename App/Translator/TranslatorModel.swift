@@ -45,6 +45,8 @@ final class TranslatorModel: ObservableObject {
     @Published var error = ""
     @Published var succeeded = false
     @Published var usedPriority = false
+    /// 이번 결과를 기기 안 PLaMo 가 만들었나
+    @Published var usedPlamo = false
     @Published var fbMessages: [FbMsg] = []
     @Published var fbBusy = false
     @Published var toast: String?
@@ -173,7 +175,7 @@ final class TranslatorModel: ObservableObject {
 
     func clearResult() {
         result = ""; comment = ""; error = ""; succeeded = false
-        conversation = []; fbMessages = []; usedPriority = false
+        conversation = []; fbMessages = []; usedPriority = false; usedPlamo = false
         mode = .translate
         resetExtras()
     }
@@ -212,15 +214,15 @@ final class TranslatorModel: ObservableObject {
 
     var genCfg: [String: Any] {
         var g: [String: Any] = ["temperature": 0.3, "maxOutputTokens": 2048]
-        if !store.thinking { g["thinkingConfig"] = ["thinkingBudget": 0] }
+        if !store.geminiThinking { g["thinkingConfig"] = Gemini.thinkingOff(store.effectiveModel) }
         return g
     }
-    private var timeout: TimeInterval { store.thinking ? 90 : 25 }
+    private var timeout: TimeInterval { store.geminiThinking ? 90 : 25 }
 
     /// 우선 처리를 켰고 글 한 덩어리면 Interactions API 로, 아니면 스트리밍
     func stream(_ body: [String: Any], single: String?, onText: @escaping @MainActor (String) -> Void) async throws -> String {
-        let key = store.apiKey.trimmed, model = store.effectiveModel, thinking = store.thinking
-        if store.priority, !priorityOff, let text = single, !text.isEmpty {
+        let key = store.apiKey.trimmed, model = store.effectiveModel, thinking = store.geminiThinking
+        if store.geminiPriority, !priorityOff, let text = single, !text.isEmpty {
             do {
                 let out = try await Gemini.withRetry { try await Gemini.askPriority(model: model, key: key, text: text, thinking: thinking) }
                 usedPriority = true
@@ -239,10 +241,17 @@ final class TranslatorModel: ObservableObject {
     func translate() {
         let text = input.trimmed
         guard !text.isEmpty || attachedData != nil, !busy else { return }
+        // 기기 안 PLaMo — 글 번역만. 사진이 붙으면 Gemini 로 간다.
+        if store.engine == "plamo" && attachedData == nil {
+            guard TLPlamoEngine.compiled else { error = "이 빌드에는 기기 안 번역 엔진이 없어요."; return }
+            guard TLPlamoFiles.installed else { error = "PLaMo 모델 파일이 없어요. 설정 → 번역에서 가져와 주세요."; return }
+            translatePlamo(text)
+            return
+        }
         guard store.hasKey else { error = "설정에서 Gemini API 키를 넣어주세요."; return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 
-        busy = true; streaming = false; error = ""; usedPriority = false; succeeded = false
+        busy = true; streaming = false; error = ""; usedPriority = false; usedPlamo = false; succeeded = false
         result = ""; comment = ""; fbMessages = []; conversation = []
         mode = .translate
         resetExtras()
@@ -315,7 +324,7 @@ final class TranslatorModel: ObservableObject {
                 let clean = TLText.cleanForCopy(split.body)
                 if !text.isEmpty {
                     self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang,
-                                           tone: ctx.tone, strict: ctx.strict, comment: split.comment ?? "")
+                                           comment: split.comment ?? "", tone: ctx.tone, strict: ctx.strict)
                 }
                 self.originalText = parsed.body
                 self.conversation = [
@@ -337,6 +346,114 @@ final class TranslatorModel: ObservableObject {
             }
         }
         TLHaptic.start()
+    }
+
+    // MARK: 기기 안 번역 (PLaMo)
+
+    /// PLaMo 가 번역하고, 코멘트는 Gemini 가 뒤이어 붙인다 (키가 있을 때만). 피드백도 Gemini 로 이어진다.
+    private func translatePlamo(_ text: String) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        busy = true; streaming = false; error = ""; usedPriority = false; usedPlamo = true; succeeded = false
+        result = ""; comment = ""; fbMessages = []; conversation = []
+        mode = .translate
+        resetExtras()
+        reqSeq += 1
+        let my = reqSeq
+        let outL = outLang, sLang = srcLang, tLang = tgtLang, toKO = self.toKO
+        let tn = tone, st = strict
+        let srcName = toKO ? TLLang.cfg(tgtLang).label : "한국어", oName = outName
+        let parsed = TLText.parseInput(text)
+        let pairs = store.glossary(tgtLang)
+        let prompt = TLPlamoPrompt.build(text: parsed.body, src: sLang, tgt: outL,
+                                         form: TLPlamoPrompt.form(tone: tone, outLang: outL),
+                                         context: plamoContext(parsed.reqs),
+                                         glossary: TLPlamoPrompt.glossary(pairs, text: parsed.body, toKO: toKO))
+        if !TLPlamoEngine.shared.isLoaded() { show("기기 안 모델을 올리는 중이에요") }
+
+        let draw: @MainActor (String) -> Void = { [weak self] full in
+            guard let self, my == self.reqSeq else { return }
+            if !self.streaming { TLHaptic.tick() }
+            self.streaming = true
+            self.result = full.trimmedStart
+        }
+
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { if my == self.reqSeq { self.busy = false; self.streaming = false } }
+            do {
+                let raw = try await TLPlamoEngine.shared.translate(prompt: prompt) { partial in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { draw(partial) } }
+                }.trimmed
+                guard my == self.reqSeq, !Task.isCancelled else { return }
+                if raw.isEmpty { throw GeminiError(message: "번역 결과를 받지 못했습니다.") }
+                let tidy = Glossary.enforce(TLText.tidyOut(raw, tgtLang: outL), srcText: parsed.body,
+                                            outLang: outL, pairs: pairs, toKO: toKO)
+                let clean = TLText.cleanForCopy(tidy)
+                self.store.saveHistory(src: text, tgt: clean, srcLang: sLang, tgtLang: tLang, tone: tn, strict: st)
+                self.originalText = parsed.body
+                // 피드백은 Gemini 로 — 같은 시작 대화를 깔아 둔다
+                self.conversation = [
+                    ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: parsed.body, result: clean)]]],
+                    ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
+                ]
+                self.result = clean
+                self.comment = ""
+                self.fbMessages = []
+                self.succeeded = true
+                TLHaptic.done()
+                if sLang == "ko" { self.toggleBackTranslation() }
+                self.fetchPlamoComment(my: my, source: parsed.body, result: clean, srcName: srcName, tgtName: oName)
+            } catch is CancellationError {
+            } catch {
+                guard my == self.reqSeq else { return }
+                self.error = "오류: " + error.localizedDescription
+                TLHaptic.error()
+            }
+        }
+        TLHaptic.start()
+    }
+
+    /// PLaMo 는 말투 지시를 따로 받지 않는다. 대신 '참고 문맥(context)'에 말투·상황을 적어 넘긴다.
+    /// 일본어 정중/반말은 form 으로 따로 넘기고, 여기선 그 밖의 말투·캐릭터·추가 요청을 적는다.
+    private func plamoContext(_ reqs: [String]) -> String? {
+        guard srcLang == "ko" else { return nil }   // 외국어 → 한국어는 Gemini 판도 원문 말투를 그대로 살린다
+        var parts: [String] = []
+        let target = TLLang.cfg(tgtLang).label
+        switch tone {
+        case "none", "formal": break
+        case "young_male": parts.append("20대 남성이 친한 친구에게 편하게 반말로 하는 대화입니다. 1인칭은 俺 또는 僕를 씁니다.")
+        case "adult": parts.append("성인들 사이의 성적인 대화입니다. \(target)에서 실제로 쓰는 은어와 속어를 자연스럽게 씁니다.")
+        case "character":
+            let p = store.charPrompt.trimmed
+            if !p.isEmpty { parts.append("말하는 사람(캐릭터) 설명: " + p) }
+        default:
+            if let t = store.tones.first(where: { $0.id == tone }) {
+                let p = t.prompt.trimmed
+                if p == "USE_CHAR_PROMPT" {
+                    let c = store.charPrompt.trimmed
+                    if !c.isEmpty { parts.append("말하는 사람(캐릭터) 설명: " + c) }
+                } else if !p.isEmpty {
+                    parts.append("말투: " + p)
+                }
+            }
+        }
+        if extraOn, !extraText.trimmed.isEmpty { parts.append("추가 요청: " + extraText.trimmed) }
+        parts.append(contentsOf: reqs.map(\.trimmed).filter { !$0.isEmpty }.map { "요청: " + $0 })
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    /// 번역이 끝난 뒤 Gemini 에게 코멘트만 받는다. 그사이 다시 번역했거나 피드백으로 바뀌었으면 버린다.
+    private func fetchPlamoComment(my: Int, source: String, result: String, srcName: String, tgtName: String) {
+        guard store.hasKey else { return }
+        let model = store.effectiveModel, key = store.apiKey.trimmed
+        let prompt = TLPrompt.plamoComment(source: source, result: result, srcName: srcName, tgtName: tgtName)
+        Task { [weak self] in
+            guard let out = try? await Gemini.ask(model: model, key: key, prompt: prompt, maxTokens: 400, temperature: 0.2) else { return }
+            let c = out.trimmed
+            guard let self, my == self.reqSeq, self.result == result, self.fbMessages.isEmpty else { return }
+            if c.isEmpty || c.hasPrefix(TLPrompt.noComment) && c.count <= TLPrompt.noComment.count + 2 { return }
+            withAnimation(.snappy(duration: 0.25)) { self.comment = c }
+        }
     }
 
     // MARK: 피드백
@@ -399,26 +516,6 @@ final class TranslatorModel: ObservableObject {
         }
     }
 
-    // MARK: 용어집 제안
-
-    var glossarySuggestions: [Glossary.Suggestion] {
-        guard succeeded, mode == .translate, srcLang == "ko", tgtLang == "ja" else { return [] }
-        return Glossary.suggest(srcText: originalText, history: store.history, tgtLabel: TLLang.cfg(tgtLang).label,
-                                pairs: store.glossary(tgtLang), skip: store.glossarySkip(tgtLang))
-    }
-
-    func acceptSuggestion(_ s: Glossary.Suggestion) {
-        var list = store.glossary(tgtLang)
-        if !list.contains(where: { $0.from == s.x }) { list.append(GlossaryPair(from: s.x, to: s.k)) }
-        store.setGlossary(list, lang: tgtLang)
-        show("용어집에 넣었어요")
-        TLHaptic.select()
-    }
-
-    func dismissSuggestion(_ s: Glossary.Suggestion) {
-        store.addGlossarySkip(s.x + "=" + s.k, lang: tgtLang)
-    }
-
     // MARK: 복사·알림
 
     func copyResult() {
@@ -441,37 +538,34 @@ final class TranslatorModel: ObservableObject {
         if let s = pb.string, !s.isEmpty { input = String(s.prefix(2000)); TLHaptic.copy() }
     }
 
-    /// 기록을 누르면 다시 번역하지 않는다(과금 없음). 그때 언어·말투로 돌리고 저장된 결과를 그대로 띄운다.
-    /// 수정 요청·독음·복사는 바로 이어서 쓸 수 있다.
+    /// 기록을 누르면 다시 번역하지 않는다. 그때 언어로 돌리고 저장된 결과를 그대로 보여준다.
+    /// 수정 요청·독음·복사는 바로 이어서 쓸 수 있고, 역번역은 누를 때만 가져온다.
     func loadHistory(_ h: HistoryItem) {
         cancel()
-        if attached != nil { removeAttachment() }
+        if attachedData != nil { removeAttachment() }
         clearResult()
-        if let L = h.langs {
+        if let l = h.langs {
             langLocked = true   // 고치다가 자동 감지가 언어를 바꾸지 않게
-            srcLang = L.src
-            tgtLang = L.tgt
+            srcLang = l.src
+            tgtLang = l.tgt
         } else {
             langLocked = false
         }
-        if let t = h.tone { tone = toneAvailable(t) ? t : "none" }
-        else if !toneAvailable(tone) { tone = "none" }
+        // 그때 말투·원문 충실로 (예전 기록엔 없으니 지금 설정 그대로)
+        if let t = h.tone { tone = t }
+        if !toneAvailable(tone) { tone = "none" }
         if let s = h.strict { strict = s }
         input = h.src
-        guard !h.tgt.trimmed.isEmpty else { return }
-        showSaved(result: h.tgt, comment: h.cmt ?? "", source: h.src)
-    }
-
-    /// 저장해 둔 결과를 번역이 막 끝난 것처럼 띄운다 (피드백 대화도 이어진다)
-    private func showSaved(result r: String, comment c: String, source: String) {
-        let body = TLText.parseInput(source).body
-        originalText = body
+        let tgt = h.tgt.trimmed
+        guard !tgt.isEmpty else { return }
+        let parsed = TLText.parseInput(h.src)
+        originalText = parsed.body
         conversation = [
-            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: body, result: r)]]],
+            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: parsed.body, result: tgt)]]],
             ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
         ]
-        result = r
-        comment = c
+        result = tgt
+        comment = (h.cmt ?? "").trimmed
         succeeded = true
     }
 
@@ -487,12 +581,11 @@ final class TranslatorModel: ObservableObject {
 
     /// 입력·언어·옵션과 다 끝난 번역 결과. 번역 중이거나 사진 결과면 결과는 빼고 입력만.
     func saveDraft() {
-        let keep = succeeded && !busy && mode == .translate && attached == nil && !result.isEmpty
+        let keep = succeeded && !busy && mode == .translate && attachedData == nil && !result.isEmpty
         let dft = Draft(input: input, srcLang: srcLang, tgtLang: tgtLang, userTgt: userTgt, langLocked: langLocked,
                         tone: tone, strict: strict, extraOn: extraOn, extraText: extraText,
                         result: keep ? result : "", comment: keep ? comment : "")
-        let d = UserDefaults.standard
-        if let data = try? JSONEncoder().encode(dft) { d.set(data, forKey: Self.draftKey) }
+        if let data = try? JSONEncoder().encode(dft) { UserDefaults.standard.set(data, forKey: Self.draftKey) }
     }
 
     private func restoreDraft() {
@@ -509,7 +602,16 @@ final class TranslatorModel: ObservableObject {
         tone = toneAvailable(dft.tone) ? dft.tone : "none"
         input = dft.input
         detectTask?.cancel()   // 되살린 언어를 감지가 뒤집지 않게
-        if !dft.result.isEmpty { showSaved(result: dft.result, comment: dft.comment, source: dft.input) }
+        guard !dft.result.isEmpty else { return }
+        let body = TLText.parseInput(dft.input).body
+        originalText = body
+        conversation = [
+            ["role": "user", "parts": [["text": TLPrompt.feedbackSystem(source: body, result: dft.result)]]],
+            ["role": "model", "parts": [["text": "네, 번역 결과를 기억했습니다. 수정 요청을 말씀해주세요."]]]
+        ]
+        result = dft.result
+        comment = dft.comment
+        succeeded = true
     }
 
     func show(_ msg: String) {

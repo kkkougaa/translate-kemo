@@ -287,8 +287,6 @@ final class TLScreenModel: ObservableObject {
     @Published var fontScale: Double { didSet { d.set(fontScale, forKey: "tl.screen_fs"); redraw() } }
     /// 자막 창 모양: 기본(4:3) · 가로로 길게(화면 위에 띠처럼)
     @Published var wide: Bool { didSet { d.set(wide, forKey: "tl.screen_wide"); redraw() } }
-    /// 지금 말 위에 이전 대화를 몇 줄까지 남기나
-    @Published var history: Int { didSet { d.set(history, forKey: "tl.screen_hist"); redraw() } }
     /// 자막 테마 — 글꼴(default·rounded·serif) · 띠 색 · 줄 간격
     @Published var captionFont: String { didSet { d.set(captionFont, forKey: "tl.screen_font"); redraw() } }
     @Published var captionBar: String { didSet { d.set(captionBar, forKey: "tl.screen_bar"); redraw() } }
@@ -311,13 +309,16 @@ final class TLScreenModel: ObservableObject {
     private var speakers: [String: Int] = [:]
     private var drawPending = false
     private var started = false
+    /// 이번 연결은 받아쓰기만 Soniox 로 하고 번역은 기기 안 PLaMo 로 하나 (연결할 때 정한다)
+    private var localMode = false
+    /// 기기 안 번역은 한 줄씩 차례로 — 앞 줄이 끝나야 다음 줄
+    private var localChain: Task<Void, Never>?
 
     private init() {
         lang = d.string(forKey: "tl.screen_lang") ?? "ja"
         showSrc = d.object(forKey: "tl.screen_src") as? Bool ?? true
         fontScale = d.object(forKey: "tl.screen_fs") as? Double ?? 1
         wide = d.object(forKey: "tl.screen_wide") as? Bool ?? false
-        history = d.object(forKey: "tl.screen_hist") as? Int ?? 3
         captionFont = d.string(forKey: "tl.screen_font") ?? "default"
         captionBar = d.string(forKey: "tl.screen_bar") ?? "blue"
         captionSpacing = d.object(forKey: "tl.screen_spacing") as? Double ?? 1
@@ -403,14 +404,16 @@ final class TLScreenModel: ObservableObject {
         let key = store.sonioxKey.trimmed
         guard conn == nil else { return }
         guard !key.isEmpty else { error = "설정에서 Soniox 키를 넣어 주세요."; redraw(); return }
+        // 설정 → 번역 → 기능별 모델에서 화면 소리 번역을 PLaMo 로 고르면 Soniox 는 받아쓰기만 한다
+        localMode = store.engineScreen == "plamo" && TLPlamo.shared.ready
         var cfg: [String: Any] = [
             "model": TLSoniox.model,
             "language_hints": [lang],
-            "translation": ["type": "one_way", "target_language": "ko"],
             "enable_speaker_diarization": true,
             "enable_endpoint_detection": true
         ]
-        if let ctx = TLSoniox.context(store.glossary(lang), withTranslation: true) { cfg["context"] = ctx }
+        if !localMode { cfg["translation"] = ["type": "one_way", "target_language": "ko"] }
+        if let ctx = TLSoniox.context(store.glossary(lang), withTranslation: !localMode) { cfg["context"] = ctx }
         let c = TLSonioxConn(key: key, config: cfg)
         c.onTokens = { [weak self] toks in self?.take(toks) }
         c.onFinished = { [weak self, weak c] in
@@ -492,14 +495,40 @@ final class TLScreenModel: ObservableObject {
         lines.append(c)
         lastID = c.id
         if lines.count > 200 { lines.removeFirst(lines.count - 200) }
+        if localMode && c.dst.isEmpty && !c.src.isEmpty { translateLocally(c) }
+        redraw()
+    }
+
+    /// 끝난 줄을 기기 안 PLaMo 로 한국어로 옮긴다. 앞의 두 줄을 참고 문맥으로 같이 넘긴다.
+    /// PIP 로 다른 앱을 보는 동안엔 앱이 뒤에 있어 GPU 를 못 쓴다 — CPU 로 돌린다.
+    private func translateLocally(_ line: TLScreenLine) {
+        let id = line.id
+        let prev = lines.dropLast().suffix(2).map(\.src).joined(separator: "\n")
+        let pairs = TLPlamoPrompt.glossary(store.glossary(lang), text: line.src, toKO: true)
+        let prompt = TLPlamoPrompt.build(text: line.src, src: lang, tgt: "ko", context: prev, glossary: pairs)
+        let before = localChain
+        localChain = Task { [weak self] in
+            await before?.value
+            let out = try? await TLPlamoEngine.shared.translate(prompt: prompt, profile: .background, maxTokens: 512) { partial in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.setDst(id, partial) } }
+            }
+            if let out { self?.setDst(id, TLText.cleanForCopy(out.trimmed)) }
+        }
+    }
+
+    private func setDst(_ id: UUID, _ text: String) {
+        guard let k = lines.firstIndex(where: { $0.id == id }) else { return }
+        lines[k].dst = text
         redraw()
     }
 
     // MARK: 그리기
 
-    /// 지금 PIP 에 보일 줄들: 이전 대화 몇 줄 + 말하는 중인 줄
+    /// 지금 PIP 에 그릴 줄들: 최근 줄들 + 말하는 중인 줄. 몇 줄이 보일지는 창 높이가 정한다 —
+    /// 아래부터 쌓고 창 위로 넘친 줄은 잘려서, 스크롤되어 올라가는 것처럼 보인다.
+    static let maxCaptionLines = 20
     var captionLines: [TLCaptionLine] {
-        var out = lines.suffix(max(0, history)).map { TLCaptionLine(src: $0.src, dst: $0.dst, temp: false, who: $0.who) }
+        var out = lines.suffix(Self.maxCaptionLines).map { TLCaptionLine(src: $0.src, dst: $0.dst, temp: false, who: $0.who) }
         let s = (cur?.src ?? "") + pSrc, t = (cur?.dst ?? "") + pDst
         if !s.trimmed.isEmpty || !t.trimmed.isEmpty { out.append(TLCaptionLine(src: s, dst: t, temp: true, who: pWho)) }
         return out
@@ -581,8 +610,8 @@ struct TLCaptionView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.white
+            // 아래부터 쌓는다. 창보다 길어지면 위로 넘치고, 넘친 부분은 잘리면서 위쪽은 흐려진다.
             VStack(alignment: .leading, spacing: 7 * spacing) {
-                Spacer(minLength: 0)
                 if let m = message {
                     if !m.text.isEmpty {
                         Text(m.text)
@@ -595,10 +624,12 @@ struct TLCaptionView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, wide ? 16 : 12)
-            .padding(.top, barH + 10)
             .padding(.bottom, wide ? 10 : 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .clipped()
+            .padding(.top, barH + 4)
             .mask(GeometryReader { g in
                 let a = barH / max(1, g.size.height)
                 LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: a),

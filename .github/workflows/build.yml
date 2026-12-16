@@ -1,7 +1,12 @@
 # 맥 없이 빌드하기.
-#   build      : 컴파일 확인. translate 등 main 이 아닌 브랜치는 여기서 끝 (무서명, ipa 안 만듦)
-#   testflight : main 에 합치면 정식 서명해서 TestFlight 에 올린다.
-#                App Store Connect API 키가 저장소 Secrets 에 아직 없으면 무서명 ipa 만 아티팩트로 남긴다.
+#   build      : 푸시하면 무서명으로 빌드한다. main 이면 무서명 ipa 를 GitHub 릴리스(ios-v버전-런번호)에 붙인다
+#                (사이드로드용 — TestFlight 에는 안 간다). 다른 브랜치는 ipa 를 실행 아티팩트로만 남긴다
+#   testflight : 손으로 실행(Actions → Build · TestFlight → Run workflow)할 때만 — 고른 브랜치를
+#                정식 서명해서 TestFlight 에 올린다.
+#                무서명 ipa 도 늘 만들어 GitHub 릴리스(ios-v버전-런번호)에 붙인다.
+#                App Store Connect API 키가 저장소 Secrets 에 아직 없으면 무서명 ipa 만 남긴다.
+#   processing : 올린 빌드의 애플 처리를 기다린다
+#   review     : 처리가 끝나면 외부 테스트 그룹에 넣고 베타 앱 심사에 낸다 ('심사까지 제출'을 끄면 건너뛴다)
 #
 # 필요한 Secrets (Settings → Secrets and variables → Actions)
 #   ASC_KEY_ID      App Store Connect 팀 API 키의 키 ID
@@ -10,25 +15,41 @@
 #   APPLE_TEAM_ID   개발자 계정 팀 ID (10자리)
 #   P12_BASE64      (선택) 배포 인증서 .p12 를 base64 로 바꾼 것
 #   P12_PASSWORD    (선택) 그 .p12 의 비밀번호
+#   BETA_CONTACT_FIRST · BETA_CONTACT_LAST · BETA_CONTACT_PHONE · BETA_CONTACT_EMAIL
+#                   (선택) 베타 심사 연락처. App Store Connect TestFlight '테스트 정보'에 이미 있으면 필요 없다
 name: Build · TestFlight
 
 on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      review:
+        description: "외부 테스트 심사까지 제출"
+        type: boolean
+        default: true
+      group:
+        description: "외부 테스트 그룹 이름 (없으면 만든다)"
+        type: string
+        default: "테스터"
+      whats_new:
+        description: "테스트할 내용 (비우면 마지막 커밋 제목)"
+        type: string
+        default: ""
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master'
-    # 키보드 엔진(iikb)이 Xcode 27 을 요구한다 — macos-15 러너엔 26.x 까지만 있다
+    if: github.event_name != 'workflow_dispatch'
+    # 키보드 엔진(iikb)이 Xcode 26 후반 컴파일러가 필요하다 — macos-15 러너엔 26.3 까지만 있다
     runs-on: macos-26
-    timeout-minutes: 30
+    permissions:
+      contents: write
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
       - name: 최신 Xcode 선택
         run: |
-          ls -d /Applications/Xcode*.app
           XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           echo "using $XC"
           sudo xcode-select -s "$XC"
@@ -36,6 +57,9 @@ jobs:
 
       - name: XcodeGen 설치
         run: brew install xcodegen
+
+      - name: llama.cpp 받기 (기기 안 번역 엔진)
+        run: .github/scripts/fetch_llama.sh
 
       - name: 프로젝트 생성
         run: xcodegen generate --spec project.yml
@@ -57,7 +81,6 @@ jobs:
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             build 2>&1 | tee build.log
 
-      # 브랜치 빌드도 무서명 ipa 를 늘 남긴다
       - name: 무서명 ipa 만들기
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
@@ -65,14 +88,27 @@ jobs:
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "Payload/$(basename "$APP")/Info.plist" || echo dev)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           zip -qr "TranslateKemo-${VERSION}-${{ github.run_number }}-unsigned.ipa" Payload
 
-      - name: 무서명 ipa 올리기
+      - name: GitHub 릴리스에 올리기 (main 만)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${VERSION}-${{ github.run_number }}"
+          gh release create "$TAG" *-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "iOS ${VERSION} (${{ github.run_number }}) · 무서명" \
+            --notes "무서명 ipa (사이드로드용). 커밋: ${{ github.sha }}"
+
+      - name: 무서명 ipa 올리기 (브랜치)
+        if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: TranslateKemo-unsigned-ipa
           path: "*.ipa"
-          if-no-files-found: error
 
       - name: 오류 요약
         if: failure()
@@ -93,10 +129,11 @@ jobs:
           path: build.log
 
   testflight:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    # 키보드 엔진(iikb)이 Xcode 26 후반 버전을 요구한다 — build 잡과 같은 러너
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 45
+    permissions:
+      contents: write
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -109,6 +146,9 @@ jobs:
 
       - name: XcodeGen 설치
         run: brew install xcodegen
+
+      - name: llama.cpp 받기 (기기 안 번역 엔진)
+        run: .github/scripts/fetch_llama.sh
 
       - name: 프로젝트 생성
         run: xcodegen generate --spec project.yml
@@ -254,10 +294,8 @@ jobs:
           "$RUNNER_TEMP/asc/bin/python" .github/scripts/asc_certs.py \
             "${{ steps.keys.outputs.path }}" "$ASC_KEY_ID" "$ASC_ISSUER_ID" revoke $SERIALS
 
-      # ── 무서명 ipa: 키가 있어도 늘 같이 만든다 (테스트플라이트 처리를 기다리지 않고 바로 설치해 볼 수 있게) ──
-      # 테스트플라이트 쪽이 실패해도 만든다. 빌드 폴더·로그는 따로 써서 서명 빌드 것을 덮지 않는다.
+      # ── 무서명 ipa: 늘 만들어서 GitHub 릴리스에 붙인다 (사이드로드용, 퍼슈트프라이데이와 같은 방식) ──
       - name: 무서명 빌드
-        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild \
@@ -266,22 +304,32 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build-unsigned \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            build 2>&1 | tee unsigned.log
-          APP=$(find build-unsigned/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+            build 2>&1 | tee build.log
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
           test -n "$APP"
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "Payload/$(basename "$APP")/Info.plist" || echo dev)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           zip -qr "TranslateKemo-${VERSION}-${{ github.run_number }}-unsigned.ipa" Payload
 
+      - name: GitHub 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${VERSION}-${{ github.run_number }}"
+          gh release create "$TAG" *-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "iOS ${VERSION} (${{ github.run_number }}) · 무서명" \
+            --notes "무서명 ipa (사이드로드용). 브랜치: ${{ github.ref_name }}, 커밋: ${{ github.sha }}"
+
       - name: 무서명 ipa 올리기
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: TranslateKemo-unsigned-ipa
@@ -304,16 +352,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: testflight-log
-          path: |
-            build.log
-            unsigned.log
-          if-no-files-found: ignore
+          path: build.log
 
   # 업로드 뒤 애플 처리 지켜보기 — App Store Connect 화면엔 처리 중일 때 아무것도 안 떠서 여기서 본다
   processing:
     needs: testflight
     # 업로드에 실패해도 지금까지 올라간 빌드 목록은 본다
-    if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -331,3 +376,42 @@ jobs:
           { echo "-----BEGIN PRIVATE KEY-----"; printf '%s\n' "$BODY" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$KEY"
           pip install -q pyjwt cryptography
           python3 .github/scripts/asc_builds.py "$KEY" "$ASC_KEY_ID" "$ASC_ISSUER_ID" com.kouga.kemotranslate "${{ github.run_number }}" ${{ needs.testflight.result == 'success' && 30 || 0 }}
+
+  # 손으로 실행했을 때만 — 처리 끝난 빌드를 외부 테스트 그룹에 넣고 베타 앱 심사에 낸다
+  review:
+    needs: [testflight, processing]
+    if: github.event_name == 'workflow_dispatch' && inputs.review && needs.testflight.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 테스트할 내용 정하기
+        id: notes
+        env:
+          WHATS_NEW: ${{ inputs.whats_new }}
+        run: |
+          if [ -n "$WHATS_NEW" ]; then NOTE="$WHATS_NEW"; else NOTE=$(git log -1 --format=%s); fi
+          { echo "text<<__END__"; printf '%s\n' "$NOTE"; echo "__END__"; } >> "$GITHUB_OUTPUT"
+
+      - name: 외부 테스트 심사 제출
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BETA_CONTACT_FIRST: ${{ secrets.BETA_CONTACT_FIRST }}
+          BETA_CONTACT_LAST: ${{ secrets.BETA_CONTACT_LAST }}
+          BETA_CONTACT_PHONE: ${{ secrets.BETA_CONTACT_PHONE }}
+          BETA_CONTACT_EMAIL: ${{ secrets.BETA_CONTACT_EMAIL }}
+          GROUP: ${{ inputs.group }}
+          NOTE: ${{ steps.notes.outputs.text }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::error::App Store Connect API 키가 Secrets 에 없어서 심사에 낼 수 없다"; exit 1
+          fi
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          BODY=$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \n\t')
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s\n' "$BODY" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$KEY"
+          pip install -q pyjwt cryptography
+          python3 .github/scripts/asc_beta_review.py "$KEY" "$ASC_KEY_ID" "$ASC_ISSUER_ID" com.kouga.kemotranslate \
+            "${{ github.run_number }}" "${GROUP:-테스터}" "$NOTE"

@@ -22,8 +22,6 @@ struct TranslatorView: View {
     @State private var visited: Set<TLTab> = [.home]
     /// 쓰기 버튼 → 번역 화면 맨 위로
     @State private var scrollTopTick = 0
-    /// 키보드가 떠 있으면 하단 바가 그 뒤로 숨으니 바 자리를 비우지 않는다
-    @State private var keyboardUp = false
     @State private var drawerOpen = false
     /// 서랍에서 연 기록·공부·표현 노트·용어집. 시트로 띄워서 지금 탭과 번역 화면을 그대로 둔다
     @State private var drawerSheet: TLRoute?
@@ -31,7 +29,6 @@ struct TranslatorView: View {
     @State private var fbText = ""
     @FocusState private var focus: Field?
     @AppStorage("tl.result_size") private var rsize = TLResultSize.md.rawValue
-    @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var pillNS
@@ -74,8 +71,6 @@ struct TranslatorView: View {
                 .animation(.spring(duration: 0.45, bounce: 0.22), value: barMode)
         }
         .onChange(of: tab) { _, t in visited.insert(t) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .overlay {
             TLDrawer(open: $drawerOpen) { route in
                 // 설정만 메뉴 칸 자리로 간다. 나머지는 시트로 잠깐 열어 보고 닫으면 하던 화면 그대로
@@ -94,7 +89,7 @@ struct TranslatorView: View {
     private func tabPage<V: View>(_ t: TLTab, @ViewBuilder _ content: () -> V) -> some View {
         if visited.contains(t) {
             content()
-                .environment(\.tlBarSpace, keyboardUp || focus != nil ? 0 : TLTabBar.height + 8)
+                .environment(\.tlBarSpace, barSpace)
                 .opacity(tab == t ? 1 : 0)
                 .allowsHitTesting(tab == t)
                 .accessibilityHidden(tab != t)
@@ -106,6 +101,13 @@ struct TranslatorView: View {
         guard tab == .home else { return .full }
         if focus == .input { return .translate }
         return barCollapsed ? .write : .full
+    }
+
+    /// 화면 아래에 비울 바 자리. 키보드가 떠 있어도 바(접힌 노란 쓰기 버튼 포함)는 키보드 위에 남아 있어서
+    /// 자리를 그대로 비운다 — 안 비우면 피드백 칸의 보내기 버튼 같은 아래 버튼을 가린다.
+    /// 번역 입력칸을 누른 때만 빼는데, 그땐 번역 버튼이 입력 카드(화면 위쪽)와 안 겹친다.
+    private var barSpace: CGFloat {
+        barMode == .translate ? 0 : TLTabBar.height + 8
     }
 
     /// 쓰기 버튼 — 번역 화면 맨 위로 올라가 입력칸에 키보드를 연다
@@ -236,67 +238,122 @@ struct TranslatorView: View {
                 .font(.system(size: 22, weight: .bold))
                 .tracking(-0.7)
                 .padding(.leading, 2)
+            engineMenu
             Spacer()
             TLCircleButton(symbol: "clock.arrow.circlepath", label: "번역 기록") { path = [.history] }
         }
         .padding(.top, 2)
     }
 
-    // MARK: 언어 바
-
-    private var langBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                Button { withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.pickKorean() } } label: {
-                    langLabel("한국어", active: m.srcLang == "ko")
-                }
-                .buttonStyle(.plain)
-                .tapHaptic()
-
-                Menu {
-                    ForEach(TLLang.order, id: \.self) { l in
-                        Button {
-                            withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.pickTarget(l) }
-                        } label: {
-                            if l == m.tgtLang { Label(TLLang.cfg(l).label, systemImage: "checkmark") }
-                            else { Text(TLLang.cfg(l).label) }
-                        }
-                    }
-                } label: {
-                    langLabel(TLLang.cfg(m.tgtLang).label, active: m.srcLang != "ko", chevron: true)
-                }
-                .buttonStyle(.plain)
+    /// 번역 엔진 고르기 — 속어처럼 문맥이 중요한 글은 Gemini 가 나을 때가 있어서 바로 바꿀 수 있게.
+    /// 기능별 모델 전체를 같이 바꾼다. 배지는 '번역' 기능의 엔진을 보여 준다.
+    private var engineMenu: some View {
+        Menu {
+            Picker("번역 엔진", selection: Binding(get: { store.engine }, set: { pickEngine($0) })) {
+                Label("Gemini", systemImage: "sparkle").tag("gemini")
+                Label(TLPlamo.shared.ready ? "PLaMo (기기 안)" : "PLaMo — 모델 없음", systemImage: "iphone").tag("plamo")
             }
-            .padding(3)
-            .frame(height: 48)
-            .liquidGlassCard(cornerRadius: 14)
-
-            TLCircleButton(symbol: "arrow.left.arrow.right", size: 38, label: "방향 바꾸기") {
-                withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.swap() }
+        } label: {
+            HStack(spacing: 5) {
+                TLEngineBadge(engine: store.engine)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.tlText3)
             }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Color.tlFill, in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+        .accessibilityLabel("번역 엔진")
+        .accessibilityValue(store.engine == "plamo" ? "PLaMo" : "Gemini")
     }
 
-    private func langLabel(_ text: String, active: Bool, chevron: Bool = false) -> some View {
+    private func pickEngine(_ e: String) {
+        guard e != store.engine else { return }
+        if e == "plamo" && !TLPlamo.shared.ready {
+            m.show("설정 → 번역에서 PLaMo 모델 파일을 먼저 가져와 주세요")
+            TLHaptic.error()
+            return
+        }
+        TLHaptic.select()
+        // 위에서 바꾸면 설정 → 기능별 모델을 통째로 바꾼다 (기본 번역 앱 카드·코멘트·피드백·사진·독음은 언제나 Gemini)
+        withAnimation(.snappy(duration: 0.25)) {
+            store.engine = e
+            store.engineBack = e
+            store.engineScreen = e == "plamo" ? "plamo" : "soniox"
+        }
+        m.show(e == "plamo" ? "기기 안 PLaMo 로 바꿨어요" : "Gemini 로 바꿨어요")
+    }
+
+    // MARK: 언어 바
+
+    /// 원래 언어 ⇄ 바꿀 언어 한 줄. 원래 언어가 늘 왼쪽에 선다.
+    private var langBar: some View {
+        HStack(spacing: 4) {
+            if m.srcLang == "ko" { koLangButton } else { tgtLangMenu }
+            Button {
+                withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.swap() }
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.tlAccent)
+                    .frame(width: 40, height: 40)
+                    .background(Color.tlAccent.opacity(0.12), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .tapHaptic()
+            .accessibilityLabel("방향 바꾸기")
+            if m.srcLang == "ko" { tgtLangMenu } else { koLangButton }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 52)
+        .liquidGlassCard(cornerRadius: 26)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: m.srcLang)
+    }
+
+    private var koLangButton: some View {
+        Button { withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.pickKorean() } } label: {
+            langLabel("한국어")
+        }
+        .buttonStyle(.plain)
+        .tapHaptic()
+        .matchedGeometryEffect(id: "langKO", in: pillNS)
+    }
+
+    private var tgtLangMenu: some View {
+        Menu {
+            ForEach(TLLang.order, id: \.self) { l in
+                Button {
+                    withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.pickTarget(l) }
+                } label: {
+                    if l == m.tgtLang { Label(TLLang.cfg(l).label, systemImage: "checkmark") }
+                    else { Text(TLLang.cfg(l).label) }
+                }
+            }
+        } label: {
+            langLabel(TLLang.cfg(m.tgtLang).label, chevron: true)
+        }
+        .buttonStyle(.plain)
+        .matchedGeometryEffect(id: "langTgt", in: pillNS)
+    }
+
+    private func langLabel(_ text: String, chevron: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(text)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 16, weight: .bold))
                 .tracking(-0.3)
-                .foregroundStyle(active ? Color.primary : Color.tlText2)
+                .foregroundStyle(Color.primary)
             if chevron {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Color.tlText3)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            if active {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(Color.tlFill)
-                    .matchedGeometryEffect(id: "langPill", in: pillNS)
-            }
-        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 40)
         .contentShape(Rectangle())
     }
 
@@ -528,12 +585,15 @@ struct TranslatorView: View {
             toggleRow("원문 충실 번역",
                       m.strict ? "on — 원문 그대로 충실하게 번역" : "off — 내용을 정리·보완하며 번역",
                       isOn: $m.strict)
-            toggleRow("Thinking 모드",
-                      store.thinking ? "on — 느리지만 정확하게" : "off — 빠른 번역",
-                      isOn: $store.thinking)
-            toggleRow("우선 처리",
-                      store.priority ? "on — 표준의 1.75~2배" : "off — 표준 요금",
-                      isOn: $store.priority)
+            // 기기 안 모델로 번역할 땐 Gemini 옵션이 번역에 안 쓰여서 숨긴다 (코멘트·피드백도 끈 채로 간다)
+            if store.engine != "plamo" {
+                toggleRow("Thinking 모드",
+                          store.thinking ? "on — 느리지만 정확하게" : "off — 빠른 번역",
+                          isOn: $store.thinking)
+                toggleRow("우선 처리",
+                          store.priority ? "on — 표준의 1.75~2배" : "off — 표준 요금",
+                          isOn: $store.priority)
+            }
         }
     }
 
@@ -673,7 +733,7 @@ struct TranslatorView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 13).padding(.vertical, 10)
-                .background(Color.tlAccent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
             }
@@ -787,27 +847,15 @@ struct TranslatorView: View {
     private var backTranslation: some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
-            Button { m.toggleBackTranslation() } label: {
-                HStack {
-                    Text("한국어로 다시 읽기").font(.system(size: 14)).foregroundStyle(.primary)
-                    Spacer()
-                    if m.btLoading {
-                        TLLoadingDots(size: 5)
-                    } else {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color.tlText3)
-                            .rotationEffect(.degrees(m.btOpen ? 180 : 0))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .contentShape(Rectangle())
+            if m.btLoading {
+                TLLoadingDots(size: 5)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 13)
             }
-            .buttonStyle(.plain)
 
             if m.btOpen, let bt = m.btText {
                 VStack(alignment: .leading, spacing: 10) {
+                    Text("한국어로 다시 읽기").font(.system(size: 12)).foregroundStyle(Color.tlText3)
                     Text(highlighted(bt, m.btMarks))
                         .font(.system(size: 14))
                         .foregroundStyle(Color.tlText2)
@@ -823,6 +871,7 @@ struct TranslatorView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 12)
                 .padding(.bottom, 14)
                 .transition(.opacity)
             }
@@ -846,9 +895,9 @@ struct TranslatorView: View {
     @ViewBuilder
     private var metaPills: some View {
         let pol = m.politeness
-        let sugs = m.glossarySuggestions
-        if !pol.isEmpty || m.usedPriority || !m.btWarn.isEmpty || !sugs.isEmpty {
+        if !pol.isEmpty || m.usedPriority || m.usedPlamo || !m.btWarn.isEmpty {
             TLFlow(spacing: 5) {
+                if m.usedPlamo { pill("기기 안 PLaMo") }
                 if !pol.isEmpty { pill(pol) }
                 if m.usedPriority { pill("우선 처리") }
                 if !m.btWarn.isEmpty {
@@ -858,27 +907,6 @@ struct TranslatorView: View {
                         .padding(.horizontal, 10)
                         .frame(height: 24)
                         .background(Color.tlWarn.opacity(0.13), in: Capsule())
-                }
-                ForEach(sugs, id: \.self) { s in
-                    HStack(spacing: 0) {
-                        Button { m.acceptSuggestion(s) } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus").font(.system(size: 9, weight: .heavy))
-                                Text(s.x + " → " + s.k)
-                            }
-                            .padding(.leading, 10).padding(.trailing, 6)
-                            .frame(height: 24)
-                        }
-                        .buttonStyle(.plain)
-                        Button { withAnimation { m.dismissSuggestion(s) } } label: {
-                            Text("×").padding(.leading, 2).padding(.trailing, 9).frame(height: 24)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("다시 묻지 않기")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.tlAccentDark)
-                    .background(Color.tlAccent.opacity(0.12), in: Capsule())
                 }
             }
             .padding(.horizontal, 16)
@@ -896,48 +924,69 @@ struct TranslatorView: View {
             .background(Color.tlFill, in: Capsule())
     }
 
+    /// 읽기 · 공유 · 다시 읽기, 오른쪽에 번역만 복사(강조)와 원문+번역 복사
     private var resultFooter: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             Button { m.toggleTTS() } label: {
                 Group {
                     if m.ttsLoading { ProgressView().controlSize(.small) }
                     else { Image(systemName: audio.playing == "result" ? "stop.fill" : "speaker.wave.2") }
                 }
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color.tlText2)
-                .frame(width: 34, height: 34)
-                .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .modifier(TLActIconStyle())
             }
             .buttonStyle(.plain)
             .tapHaptic()
             .disabled(m.result.isEmpty)
             .accessibilityLabel("읽어 주기")
-            brandButton("LINE", color: Color(red: 0x06 / 255, green: 0xC7 / 255, blue: 0x55 / 255), url: "line://")
-            brandButton("𝕏", color: .black, url: "twitter://")
-            Spacer()
-            TLFillButton(title: "원문+번역") { m.copyBoth() }
-            TLFillButton(title: "복사") { m.copyResult() }
+            ShareLink(item: TLText.cleanForCopy(m.result)) {
+                Image(systemName: "square.and.arrow.up").modifier(TLActIconStyle())
+            }
+            .buttonStyle(.plain)
+            .disabled(m.result.isEmpty)
+            .accessibilityLabel("공유")
+            if m.showBackTranslation {
+                Button { m.toggleBackTranslation() } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .modifier(TLActIconStyle(on: m.btOpen))
+                }
+                .buttonStyle(.plain)
+                .tapHaptic()
+                .accessibilityLabel("한국어로 다시 읽기")
+                .transition(.opacity)
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 6) {
+                // 번역만 복사가 제일 자주 쓰여서 앞에 두고 색으로 따로 보이게 한다
+                copyPill("번역 복사", icon: "doc.on.doc", main: true) { m.copyResult() }
+                    .accessibilityLabel("번역만 복사")
+                copyPill("원문+번역") { m.copyBoth() }
+                    .accessibilityLabel("원문과 번역 같이 복사")
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .animation(.easeOut(duration: 0.2), value: m.showBackTranslation)
     }
 
-    /// 복사한 뒤 바로 대화하러 넘어간다
-    private func brandButton(_ text: String, color: Color, url: String) -> some View {
-        Button {
-            if !m.result.isEmpty { UIPasteboard.general.string = TLText.cleanForCopy(m.result) }
-            if let u = URL(string: url) { openURL(u) }
-        } label: {
-            Text(text)
-                .font(.system(size: text.count > 2 ? 9 : 15, weight: .heavy))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(color, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    private func copyPill(_ title: String, icon: String? = nil, main: Bool = false,
+                          _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
+                Text(title)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(main ? Color.tlAccentDark : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(main ? Color.tlAccent.opacity(0.16) : Color.tlFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .tapHaptic()
-        .accessibilityLabel(text == "LINE" ? "LINE" : "X")
+        .disabled(m.result.isEmpty)
     }
 
     // MARK: 피드백
@@ -1049,5 +1098,18 @@ struct TLScrollWatch: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// 결과 아이콘 줄의 흑백 아이콘 — 40pt 원, 켜지면 액센트
+struct TLActIconStyle: ViewModifier {
+    var on = false
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(on ? Color.tlAccent : Color.tlText2)
+            .frame(width: 40, height: 40)
+            .background(on ? Color.tlAccent.opacity(0.12) : Color.clear, in: Circle())
+            .contentShape(Circle())
     }
 }

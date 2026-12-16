@@ -9,7 +9,10 @@ import UIKit
 @MainActor
 final class TLStore: ObservableObject {
     static let shared = TLStore()
-    static let defaultModel = "gemini-3.6-flash"
+    static let defaultModel = "gemini-3.8-flash"
+    /// 예전 기본값 — 이걸 그대로 적어 둔 사람은 새 기본값을 따라오게 비운다 (웹 판과 같다)
+    static let legacyDefaultModels: Set<String> = ["gemini-3.6-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite",
+                                                    "gemini-2.0-flash", "gemini-1.5-flash"]
     private let d = UserDefaults.standard
     private func k(_ key: String) -> String { "tl." + key }
 
@@ -48,6 +51,13 @@ final class TLStore: ObservableObject {
     @Published var tabLabels: Bool { didSet { d.set(tabLabels, forKey: k("tab_labels")) } }
     /// 말로 입력 엔진: device(기기 안) · soniox
     @Published var dictationEngine: String { didSet { d.set(dictationEngine, forKey: k("dictation_engine")) } }
+    /// 기능별 번역 엔진 — gemini · plamo(기기 안 PLaMo 3 Translate). 코멘트·피드백·사진은 언제나 Gemini.
+    /// 번역 화면
+    @Published var engine: String { didSet { d.set(engine, forKey: k("engine")) } }
+    /// 역번역
+    @Published var engineBack: String { didSet { d.set(engineBack, forKey: k("engine_back")) } }
+    /// 화면 소리 번역 — soniox(받아쓰기와 번역을 Soniox 가 같이) · plamo(받아쓰기만 Soniox, 번역은 기기 안)
+    @Published var engineScreen: String { didSet { d.set(engineScreen, forKey: k("engine_screen")) } }
     @Published var ttsModel: String { didSet { d.set(ttsModel.trimmed, forKey: k("gemini_tts_model")) } }
     @Published var ttsVoice: String { didSet { d.set(ttsVoice, forKey: k("gemini_tts_voice")) } }
     @Published var ttsStyle: String { didSet { d.set(ttsStyle, forKey: k("gemini_tts_style")) } }
@@ -59,7 +69,10 @@ final class TLStore: ObservableObject {
 
     private init() {
         apiKey = d.string(forKey: "tl.gemini_api_key") ?? ""
-        model = d.string(forKey: "tl.gemini_model") ?? ""
+        let savedModel = d.string(forKey: "tl.gemini_model") ?? ""
+        let legacyModel = TLStore.legacyDefaultModels.contains(savedModel.trimmed)
+        model = legacyModel ? "" : savedModel
+        if legacyModel { d.removeObject(forKey: "tl.gemini_model") }
         thinking = d.bool(forKey: "tl.thinking")
         priority = d.string(forKey: "tl.gemini_priority") == "1"
         autoDetect = d.string(forKey: "tl.auto_detect") != "0"
@@ -70,6 +83,9 @@ final class TLStore: ObservableObject {
         charPrompt = d.string(forKey: "tl.char_prompt_default") ?? ""
         sonioxKey = d.string(forKey: "tl.soniox_key") ?? ""
         dictationEngine = d.string(forKey: "tl.dictation_engine") ?? "device"
+        engine = d.string(forKey: "tl.engine") ?? "gemini"
+        engineBack = d.string(forKey: "tl.engine_back") ?? "gemini"
+        engineScreen = d.string(forKey: "tl.engine_screen") ?? "soniox"
         barTint = d.string(forKey: "tl.bar_tint") ?? TLStore.defaultBarTint
         buttonTint = d.string(forKey: "tl.button_tint") ?? ""
         writeTint = d.string(forKey: "tl.write_tint") ?? TLStore.defaultWriteTint
@@ -102,6 +118,9 @@ final class TLStore: ObservableObject {
     var effectiveTTSModel: String { ttsModel.trimmed.isEmpty ? Self.defaultTTSModel : ttsModel.trimmed }
     var effectiveImageModel: String { imageModel.trimmed.isEmpty ? Self.defaultImageModel : imageModel.trimmed }
     var hasKey: Bool { !apiKey.trimmed.isEmpty }
+    /// 번역을 기기 안 모델로 하면 Gemini 는 코멘트·피드백 같은 곁일만 한다 — Thinking · 우선 처리는 끈다
+    var geminiThinking: Bool { thinking && engine != "plamo" }
+    var geminiPriority: Bool { priority && engine != "plamo" }
 
     private static func decode<T: Decodable>(_ t: T.Type, _ data: Data?) -> T? {
         guard let data else { return nil }
@@ -111,18 +130,19 @@ final class TLStore: ObservableObject {
 
     // MARK: 기록
 
-    /// 공부 출제 참고·용어집 제안도 여기서 뽑는다. 200개까지 (고정한 건 넘어도 남긴다).
-    /// 기록을 누르면 다시 번역하지 않고 그대로 띄우려고 글 전체와 언어·말투·코멘트까지 남긴다.
-    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String,
-                     tone: String? = nil, strict: Bool? = nil, comment: String = "") {
+    /// 공부 출제 참고·용어집 제안도 여기서 뽑는다. 200개까지.
+    /// 기록을 누르면 다시 번역하지 않고 이 결과를 그대로 띄운다. 그래서 글을 자르지 않고
+    /// (입력은 2000자까지), 언어 코드와 코멘트도 같이 남긴다.
+    func saveHistory(src: String, tgt: String, srcLang: String, tgtLang: String, comment: String = "",
+                     tone: String? = nil, strict: Bool? = nil) {
         let cfg = TLLang.cfg(tgtLang)
+        let cmt = comment.trimmed
         var item = HistoryItem(src: String(src.prefix(2000)), tgt: String(tgt.prefix(4000)),
                                srcName: srcLang == "ko" ? "한국어" : cfg.label,
                                tgtName: srcLang == "ko" ? cfg.label : "한국어",
                                ts: Date().timeIntervalSince1970 * 1000,
-                               sl: srcLang, tl: tgtLang, tone: tone, strict: strict)
-        let c = comment.trimmed
-        if !c.isEmpty { item.cmt = String(c.prefix(1000)) }
+                               sl: srcLang, tl: tgtLang, cmt: cmt.isEmpty ? nil : String(cmt.prefix(1000)),
+                               tone: tone, strict: strict)
         // 같은 글을 같은 방향으로 다시 번역하면 하나로 합친다 — 고정은 이어받는다
         if let i = history.firstIndex(where: { $0.src == item.src && $0.srcName == item.srcName && $0.tgtName == item.tgtName }) {
             item.pin = history[i].pin
@@ -130,23 +150,16 @@ final class TLStore: ObservableObject {
         }
         history.insert(item, at: 0)
         if history.count > 200 {
-            history = Array(history.prefix(200)) + history.dropFirst(200).filter(\.pinned)
+            // 고정한 건 오래돼도 남긴다
+            let pinned = history.dropFirst(200).filter { $0.pin == true }
+            history = Array(history.prefix(200)) + pinned
         }
-        persistHistory()
+        d.set(try? JSONEncoder().encode(history), forKey: k("trans_history"))
     }
 
-    func deleteHistory(_ h: HistoryItem) {
-        history.removeAll { $0.id == h.id }
-        persistHistory()
-    }
-
-    func togglePin(_ h: HistoryItem) {
-        guard let i = history.firstIndex(where: { $0.id == h.id }) else { return }
-        history[i].pin = history[i].pinned ? nil : true
-        persistHistory()
-    }
-
-    private func persistHistory() {
+    func togglePin(_ id: String) {
+        guard let i = history.firstIndex(where: { $0.id == id }) else { return }
+        history[i].pin = history[i].pin == true ? nil : true
         d.set(try? JSONEncoder().encode(history), forKey: k("trans_history"))
     }
 
@@ -174,14 +187,6 @@ final class TLStore: ObservableObject {
         if s.trimmed.isEmpty { d.removeObject(forKey: k("banned_" + lang)) } else { d.set(s, forKey: k("banned_" + lang)) }
         bump()
         TLShare.publish()
-    }
-    func glossarySkip(_ lang: String) -> [String] {
-        Self.decode([String].self, d.string(forKey: k("glossary_skip_" + lang))?.data(using: .utf8)) ?? []
-    }
-    func addGlossarySkip(_ key: String, lang: String) {
-        var s = glossarySkip(lang); s.append(key)
-        if let data = try? JSONEncoder().encode(Array(s.suffix(200))) { d.set(String(data: data, encoding: .utf8), forKey: k("glossary_skip_" + lang)) }
-        bump()
     }
 
     // MARK: 말투

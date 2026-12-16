@@ -57,26 +57,23 @@ struct HistoryItem: Codable, Hashable, Identifiable {
     var srcName: String
     var tgtName: String
     var ts: Double
-    // 아래는 나중에 붙인 칸 — 예전 기록·웹 판 백업엔 없을 수 있다 (이름은 웹 판과 같게)
-    /// 언어 코드 (원문 · 대상)
+    /// 고정한 기록 — 웹 판 localStorage 의 pin 과 같은 이름
+    var pin: Bool? = nil
+    /// 원래 언어 · 대상 언어 코드, 코멘트 — 기록을 다시 번역하지 않고 그대로 열 때 쓴다 (웹 판과 같은 이름)
     var sl: String? = nil
     var tl: String? = nil
-    /// 그때 말투·원문 충실
+    var cmt: String? = nil
+    /// 그때 말투 · 원문 충실 — 기록을 열면 이 설정으로 되돌린다 (예전 기록엔 없다)
     var tone: String? = nil
     var strict: Bool? = nil
-    /// 번역 코멘트
-    var cmt: String? = nil
-    /// 고정 — 200개를 넘어도 남긴다
-    var pin: Bool? = nil
     var id: String { "\(ts)|\(src)" }
-    var pinned: Bool { pin == true }
 
-    /// 언어 코드. 예전 기록엔 없어서 표시 이름(日本語 등)으로 되찾는다.
+    /// 예전 기록엔 언어 코드가 없다. 표시 이름(日本語 등)으로 되찾는다.
     var langs: (src: String, tgt: String)? {
-        if let sl, let tl, TLLang.order.contains(tl) { return (src: sl, tgt: tl) }
+        if let s = sl, let t = tl, TLLang.config[t] != nil { return (s, t) }
         let code: (String) -> String? = { name in TLLang.order.first { TLLang.cfg($0).label == name } }
-        if srcName == "한국어" { return code(tgtName).map { (src: "ko", tgt: $0) } }
-        return code(srcName).map { (src: $0, tgt: $0) }
+        if srcName == "한국어" { return code(tgtName).map { ("ko", $0) } }
+        return code(srcName).map { ($0, $0) }
     }
 }
 
@@ -246,6 +243,22 @@ enum TLPrompt {
                 + "원문에 없는 말은 한 마디도 넣지 말고 다시 번역하세요."
         }
         return out
+    }
+
+    /// 기기 안(PLaMo) 번역 뒤 Gemini 에게 코멘트만 받는다. 번역은 다시 하지 않는다.
+    static let noComment = "없음"
+    static func plamoComment(source: String, result: String, srcName: String, tgtName: String) -> String {
+        """
+        아래는 \(srcName)를 \(tgtName)로 옮긴 기계 번역입니다. 번역을 다시 하지 마세요.
+        읽는 사람이 알아두면 좋은 점(뉘앙스 차이, 오역 가능성, 원문에 없는 말·빠진 말, 문화적 맥락)이 있을 때만
+        한국어로 1~3줄 짧게 적어주세요. 특별히 없으면 "\(noComment)" 한 단어만 출력하세요.
+
+        [원문]
+        \(source)
+
+        [번역]
+        \(result)
+        """
     }
 
     static func feedbackSystem(source: String, result: String) -> String {
