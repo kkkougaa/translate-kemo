@@ -138,16 +138,30 @@ final class KeyboardViewController: UIInputViewController {
     nonisolated(unsafe) private static var alive = 0
     nonisolated(unsafe) private var counted = false
     deinit { if counted { Self.alive -= 1 } }
-    private static let bottomRow: Set = ["123", "🌐", "한あA", "space", ".", "return"]
+    private static let bottomRow: Set = ["123", "🌐", "한あA", "space", ".", "return", "@", ".com", "/"]
+
+    /// 입력칸 종류에 맞춘 맨 아래 줄: 이메일 칸은 @ 와 . , 주소 칸은 / . .com (아이폰 기본 키보드처럼)
+    enum FieldMode { case normal, email, url }
+    private var builtMode = FieldMode.normal
+    private var fieldMode: FieldMode {
+        let p = textDocumentProxy
+        if p.keyboardType == .emailAddress || p.textContentType == .emailAddress { return .email }
+        if p.keyboardType == .URL || p.keyboardType == .webSearch || p.textContentType == .URL { return .url }
+        return .normal
+    }
 
     private func buildKeys() {
         let globe = needsInputModeSwitchKey
+        let mode = fieldMode
+        builtMode = mode
         let rows: [[(String, CGFloat)]] = [
             "qwertyuiop".map { (String($0), 1) },
             "asdfghjkl".map { (String($0), 1) },
             "zxcvbnm".map { (String($0), 1) },
             [("123", 1.25)] + (globe ? [("🌐", 1.25)] : []) + [("한あA", 1.25)]
-                + (Self.preferences?.periodKey == false
+                + (mode == .email ? [("space", globe ? 2.25 : 3.5), ("@", 1), (".", 1)]
+                : mode == .url ? (globe ? [] : [("/", 1)]) + [("space", 2.25), (".", 1), (".com", 1.25)]
+                : Self.preferences?.periodKey == false
                     ? [("space", globe ? 4.25 : 5.5)] // 온점 키를 빼면 그 자리를 스페이스가 쓴다
                     : [("space", globe ? 3.25 : 4.5), (".", 1)])
                 + [("return", 2)],
@@ -355,9 +369,14 @@ final class KeyboardViewController: UIInputViewController {
         haptics = KeyFeedback.haptics
         Self.haptic.set(style: KeyHaptics.savedStyle)
         Self.haptic.set(strength: KeyFeedback.hapticStrength)
+        rebuildKeys()
+    }
+
+    private func rebuildKeys() {
         session.commit(client: client)
         dropKeys()
         buildIfNeeded()
+        updateReturnKeyLabel()
         if let p = Self.preferences {
             switchKey?.configuration?.attributedTitle = Self.functionTitle(p.switchLabel)
             translateButton?.isHidden = !p.translateButton
@@ -658,6 +677,12 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 리턴 키에 입력칸이 원하는 이름 (검색·보내기·이동…), 아이폰 기본 키보드처럼
     private func updateReturnKey() {
+        // 이메일·주소 칸으로 옮겨 오면 맨 아래 줄을 그 칸에 맞게 다시 그린다
+        if keyStack != nil, translationHost == nil, fieldMode != builtMode { rebuildKeys() }
+        updateReturnKeyLabel()
+    }
+
+    private func updateReturnKeyLabel() {
         let name: String
         switch textDocumentProxy.returnKeyType ?? .default {
         case .search, .google, .yahoo: name = "검색"
@@ -833,6 +858,13 @@ final class KeyboardViewController: UIInputViewController {
             }
             key = .delete
         case "한あA": key = .cycle // always a switch key, unlike Esc (AppPolicy.standardSwitchKeys)
+        case ".com":
+            session.commit(client: client)
+            forgetTouches()
+            textDocumentProxy.insertText(".com")
+            lastInput = nil
+            refreshCandidates()
+            return
         case "space":
             // 스페이스 두 번: 단어 뒤 공백을 ". " 으로 (아이폰 기본 키보드처럼)
             let now = CACurrentMediaTime()
