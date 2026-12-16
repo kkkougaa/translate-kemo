@@ -272,8 +272,39 @@ final class KeyboardViewController: UIInputViewController {
         if haptics, hasFullAccess { Self.haptic.prepare() }
         // 앱의 키보드 설정 화면에서 바꾸는 걸 바로 보여 준다 (설정이 바뀔 때 앱이 KeyboardLive 를 올린다)
         liveStamp = KeyboardLive.stamp
+        loadCalibration()
         liveTimer?.invalidate()
         liveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.checkLive() }
+    }
+
+    /// 문장으로 맞추기: 칠 키 순서와 지금 몇 번째인지
+    private var calibTarget: [Character] = []
+    private var calibIndex = 0
+
+    private func loadCalibration() {
+        let t = Array(TouchCalibrationRun.target)
+        if t != calibTarget { calibTarget = t; calibIndex = 0 }
+    }
+
+    /// 맞추기 중이면, 글자 키 터치를 '이번 차례 키'의 샘플로 더한다 (그 키에서 너무 멀면 버린다)
+    private func calibrate(_ title: String, touch: CGPoint?) {
+        guard !calibTarget.isEmpty, calibIndex <= calibTarget.count else { return }
+        switch title {
+        case "⌫":
+            calibIndex = max(0, calibIndex - 1)
+        case "space":
+            if calibIndex < calibTarget.count, calibTarget[calibIndex] == " " { calibIndex += 1 }
+        default:
+            guard let touch, title.count == 1, title.first!.isLetter else { return }
+            while calibIndex < calibTarget.count, calibTarget[calibIndex] == " " { calibIndex += 1 } // 띄어쓰기를 건너뛰었으면
+            guard calibIndex < calibTarget.count else { return }
+            let expected = calibTarget[calibIndex]
+            calibIndex += 1
+            guard let center = keyCenter(expected),
+                  hypot(touch.x - center.x, touch.y - center.y) < Self.neighborReach * Self.scale else { return }
+            calibration.add(expected, dx: touch.x - center.x, dy: touch.y - center.y)
+            updateOffsets()
+        }
     }
 
     private var liveTimer: Timer?
@@ -283,6 +314,8 @@ final class KeyboardViewController: UIInputViewController {
         let stamp = KeyboardLive.stamp
         guard stamp != liveStamp, translationHost == nil else { return }
         liveStamp = stamp
+        loadCalibration()
+        calibration = TouchCalibration() // 앱에서 학습을 지웠을 수 있다
         if var p = Self.preferences {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
@@ -660,6 +693,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Keys
 
     func tap(_ title: String, touch: CGPoint? = nil) {
+        calibrate(title, touch: touch)
         if title != "⌫" { translated = nil } // 번역을 바꿔 넣은 바로 다음 ⌫ 만 되돌린다
         // Field timing: the whole key path (touch correction, autocorrect, compose, host writes),
         // logged to the slip log when it stalls on the main thread — only the key kind, never the

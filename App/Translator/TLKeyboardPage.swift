@@ -84,7 +84,8 @@ struct TLKeyboardPage: View {
                 Toggle("주변 키 후보", isOn: $preferences.nearbyKeys)
                 Toggle("내 터치에 맞추기", isOn: $preferences.adaptToTouch)
                 Toggle("위로 쓸어 기호 입력", isOn: $preferences.swipeSymbols)
-                Button("터치 학습 지우기", role: .destructive) { TouchCalibration.clear() }
+                NavigationLink("엄지 터치 지도") { TLTouchMapView() }
+                NavigationLink("문장 10개로 맞추기") { TLCalibrationPage() }
                 NavigationLink("오타 기록") { TLSlipLogView() }
             } header: {
                 Text("오타 도움")
@@ -299,5 +300,195 @@ struct TLSlipLogView: View {
             Button("비우기", role: .destructive) { SlipLog.clear(); text = "" }
         }
         .refreshable { text = SlipLog.read(); fixes = PersonalFixes.load() }
+    }
+}
+
+// MARK: 엄지 터치 지도
+
+/// 키마다 내가 실제로 누르는 평균 위치. 점이 키 가운데에서 벗어난 만큼 키보드가 그 키의 터치 영역을 옮긴다.
+struct TLTouchMapView: View {
+    @State private var calibration = TouchCalibration()
+    @State private var askClear = false
+    private let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    /// 키보드의 실제 키 크기 (아이폰 폭 기준 대략값, pt) — 지도 위 점을 같은 비율로 옮긴다
+    private let realKey = CGSize(width: 33.5, height: 127 / 3)
+
+    var body: some View {
+        List {
+            Section {
+                map
+                    .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
+                HStack(spacing: 14) {
+                    legend(Color.tlAccent, "반영 중 (\(Int(TouchCalibration.minSamples))번 이상)")
+                    legend(Color.orange.opacity(0.7), "배우는 중")
+                }
+                .font(.tl(size: 12))
+            } footer: {
+                Text("점은 그 키를 누를 때 엄지가 평균적으로 닿는 곳이에요. 많이 누를수록 정확해지고, 키보드는 키 크기의 30%까지만 터치 영역을 옮겨요.")
+            }
+            Section {
+                NavigationLink("문장 10개로 맞추기") { TLCalibrationPage() }
+                Button("터치 학습 지우기", role: .destructive) { askClear = true }
+            }
+        }
+        .navigationTitle("엄지 터치 지도")
+        .onAppear { calibration = TouchCalibration() }
+        .refreshable { calibration = TouchCalibration() }
+        .confirmationDialog("배운 터치 위치를 모두 지울까요?", isPresented: $askClear, titleVisibility: .visible) {
+            Button("지우기", role: .destructive) {
+                TouchCalibration.clear()
+                KeyboardLive.bump()
+                calibration = TouchCalibration()
+            }
+        }
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 9, height: 9)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+
+    private var map: some View {
+        GeometryReader { geo in
+            let gap: CGFloat = 5
+            let kw = (geo.size.width - gap * 9) / 10
+            let kh = kw * realKey.height / realKey.width
+            let scale = kw / realKey.width
+            VStack(spacing: gap) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: gap) {
+                        ForEach(Array(row), id: \.self) { letter in
+                            keyCell(letter, kw: kw, kh: kh, scale: scale)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .aspectRatio(10 / 3.4 * realKey.width / realKey.height, contentMode: .fit)
+    }
+
+    private func keyCell(_ letter: Character, kw: CGFloat, kh: CGFloat, scale: CGFloat) -> some View {
+        let avg = calibration.average(letter)
+        let learned = (avg?.n ?? 0) >= Int(TouchCalibration.minSamples)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color(UIColor.secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.15), radius: 0, y: 1)
+            Text(TLKeyboardJamo.map[letter] ?? String(letter))
+                .font(.tl(size: kw * 0.45))
+                .foregroundStyle(.secondary)
+            // 가운데 십자
+            Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 1, height: kh * 0.3)
+            Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: kw * 0.3, height: 1)
+            if let avg {
+                Circle()
+                    .fill(learned ? Color.tlAccent : Color.orange.opacity(0.7))
+                    .frame(width: 9, height: 9)
+                    .offset(x: max(min(avg.dx * scale, kw / 2), -kw / 2), y: max(min(avg.dy * scale, kh / 2), -kh / 2))
+                Text("\(avg.n)")
+                    .font(.tl(size: 9)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(3)
+            }
+        }
+        .frame(width: kw, height: kh)
+    }
+}
+
+enum TLKeyboardJamo {
+    static let map: [Character: String] = [
+        "q": "ㅂ", "w": "ㅈ", "e": "ㄷ", "r": "ㄱ", "t": "ㅅ", "y": "ㅛ", "u": "ㅕ", "i": "ㅑ", "o": "ㅐ", "p": "ㅔ",
+        "a": "ㅁ", "s": "ㄴ", "d": "ㅇ", "f": "ㄹ", "g": "ㅎ", "h": "ㅗ", "j": "ㅓ", "k": "ㅏ", "l": "ㅣ",
+        "z": "ㅋ", "x": "ㅌ", "c": "ㅊ", "v": "ㅍ", "b": "ㅠ", "n": "ㅜ", "m": "ㅡ",
+    ]
+}
+
+// MARK: 문장 10개로 맞추기
+
+/// 정해진 문장을 translate-kemo 키보드로 따라 치면, 키보드가 '그 차례에 누르려던 키' 기준으로 터치 위치를 배운다.
+/// 틀려도 괜찮다 (틀린 터치가 바로 배울 거리). 다 치면 엄지 터치 지도에서 결과를 본다.
+struct TLCalibrationPage: View {
+    static let sentences = [
+        "다람쥐 헌 쳇바퀴에 타고파",
+        "키스의 고유 조건은 입술끼리 만나야 하고 특별한 기술은 필요치 않다",
+        "오늘 날씨가 정말 좋네요",
+        "내일 아침에 같이 밥 먹을래",
+        "퀵서비스로 택배를 보냈어요",
+        "번역기 키보드를 시험하는 중이에요",
+        "그 영화 진짜 재밌었지",
+        "휴대폰 배터리가 거의 없어",
+        "주말에 바다 보러 갈까",
+        "고맙습니다 잘 부탁드려요",
+    ]
+
+    @State private var index = 0
+    @State private var text = ""
+    @State private var finished = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        List {
+            if finished {
+                Section {
+                    Label("다 쳤어요! 엄지 터치 지도에서 결과를 볼 수 있어요.", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.tlAccent)
+                    NavigationLink("엄지 터치 지도 보기") { TLTouchMapView() }
+                    Button("처음부터 다시") { start(0) }
+                }
+            } else {
+                Section {
+                    ProgressView(value: Double(index), total: Double(Self.sentences.count))
+                    Text(Self.sentences[index])
+                        .font(.tl(size: 22, weight: .semibold))
+                        .padding(.vertical, 6)
+                    TextField("위 문장을 그대로 쳐 주세요", text: $text, axis: .vertical)
+                        .focused($focused)
+                        .autocorrectionDisabled()
+                    HStack {
+                        Button("다시 치기") { start(index) }
+                        Spacer()
+                        Button(index + 1 < Self.sentences.count ? "다음 문장" : "끝내기") { next() }
+                            .fontWeight(.semibold)
+                    }
+                    .buttonStyle(.borderless)
+                } header: {
+                    Text("\(index + 1) / \(Self.sentences.count)")
+                } footer: {
+                    Text("translate-kemo 키보드로 쳐야 해요 (다른 키보드면 🌐). 평소처럼 엄지로 빠르게 치면 돼요. 틀려도 그대로 두고 계속 치는 게 더 잘 배워요.")
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.never)
+        .navigationTitle("문장으로 맞추기")
+        .onAppear { start(0) }
+        .onDisappear { TouchCalibrationRun.set(nil) }
+        .onChange(of: text) { t in
+            // 문장을 다 치면 잠깐 뒤 다음 문장으로
+            if t.trimmingCharacters(in: .whitespacesAndNewlines) == Self.sentences[index] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if text.trimmingCharacters(in: .whitespacesAndNewlines) == Self.sentences[index] { next() } }
+            }
+        }
+    }
+
+    private func start(_ i: Int) {
+        finished = false
+        index = i
+        text = ""
+        TouchCalibrationRun.set(TouchCalibrationRun.keys(for: Self.sentences[i]))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
+    }
+
+    private func next() {
+        if index + 1 < Self.sentences.count {
+            start(index + 1)
+        } else {
+            finished = true
+            focused = false
+            TouchCalibrationRun.set(nil)
+            Haptics.light()
+        }
     }
 }

@@ -81,6 +81,12 @@ final class TouchCalibration {
         return CGVector(dx: clamp(s.x / s.n, size.width), dy: clamp(s.y / s.n, size.height))
     }
 
+    /// 지도용: 이 키의 평균 터치 위치 (키 가운데에서 pt), 샘플 수
+    func average(_ key: Character) -> (n: Int, dx: Double, dy: Double)? {
+        guard let s = samples[key], s.n > 0 else { return nil }
+        return (Int(s.n), s.x / s.n, s.y / s.n)
+    }
+
     /// How many samples `key` has (for tests).
     func samples(_ key: Character) -> Int { Int(samples[key]?.n ?? 0) }
 
@@ -155,4 +161,36 @@ enum KeyboardLive {
     static let key = "kbLiveStamp"
     static var stamp: Double { LanguagePreferences.defaults?.double(forKey: key) ?? 0 }
     static func bump() { LanguagePreferences.defaults?.set(Date().timeIntervalSince1970, forKey: key) }
+}
+
+/// 문장으로 터치 맞추기 (앱 설정 → 키보드 → 문장으로 맞추기). 앱이 지금 칠 문장을 두벌식 키 순서로
+/// 앱 그룹에 둔다 ("kbCalib", 띄어쓰기는 " "). 키보드는 글자 키를 누를 때마다 그 차례의 키를 기준으로
+/// 터치 위치를 TouchCalibration 에 더한다 — 틀린 키를 눌러도 '원래 누르려던 키'의 샘플이 된다.
+enum TouchCalibrationRun {
+    static let key = "kbCalib"
+    static var target: String { LanguagePreferences.defaults?.string(forKey: key) ?? "" }
+    static func set(_ keys: String?) {
+        if let keys { LanguagePreferences.defaults?.set(keys, forKey: key) } else { LanguagePreferences.defaults?.removeObject(forKey: key) }
+        KeyboardLive.bump()
+    }
+
+    /// 한글 문장 → 두벌식 키 (소문자 a–z 와 " "). 쌍자음·ㅒ·ㅖ 는 같은 자리라 소문자로.
+    static func keys(for sentence: String) -> String {
+        let cho = ["r","R","s","e","E","f","a","q","Q","t","T","d","w","W","c","z","x","v","g"]
+        let jung = ["k","o","i","O","j","p","u","P","h","hk","ho","hl","y","n","nj","np","nl","b","m","ml","l"]
+        let jong = ["","r","R","rt","s","sw","sg","e","f","fr","fa","fq","ft","fx","fv","fg","a","q","qt","t","T","d","w","c","z","x","v","g"]
+        var out = ""
+        for ch in sentence.unicodeScalars {
+            let v = Int(ch.value)
+            if (0xAC00...0xD7A3).contains(v) {
+                let i = v - 0xAC00
+                out += cho[i / 588] + jung[(i % 588) / 28] + jong[i % 28]
+            } else if ch == " " {
+                if !out.hasSuffix(" ") { out += " " }
+            } else if let c = Character(String(ch)).lowercased().first, ("a"..."z").contains(c) {
+                out.append(c)
+            }
+        }
+        return out.lowercased()
+    }
 }
