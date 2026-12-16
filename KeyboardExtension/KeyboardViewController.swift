@@ -325,7 +325,7 @@ final class KeyboardViewController: UIInputViewController {
         liveStamp = KeyboardLive.stamp
         loadCalibration()
         liveTimer?.invalidate()
-        liveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.checkLive() }
+        liveTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.checkLive(); self?.checkClipboard() }
     }
 
     /// 문장으로 맞추기: 칠 키 순서와 지금 몇 번째인지
@@ -371,7 +371,7 @@ final class KeyboardViewController: UIInputViewController {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
             (p.periodKey, p.spellFix, p.clipboardChip, p.autocorrect) = (n.periodKey, n.spellFix, n.clipboardChip, n.autocorrect)
-            p.aiButton = n.aiButton
+            (p.aiButton, p.clipHistory) = (n.aiButton, n.clipHistory)
             Self.preferences = p
         }
         sound = KeyFeedback.sound
@@ -1382,6 +1382,11 @@ final class KeyboardViewController: UIInputViewController {
                 refreshCandidates()
             }
         }
+        // 빈 막대: 클립보드 기록 열기
+        if entries.count <= 1, session.keys.isEmpty, Self.preferences?.clipHistory != false, hasFullAccess,
+           client.sink == nil, !ClipHistory.load().isEmpty {
+            addCandidate("🗂 기록", selected: false) { [unowned self] in openClipHistory() }
+        }
         if candidates.isEmpty, session.keys.isEmpty, Self.preferences?.nextWords != false,
            let azooKey = converter as? AzooKeyConverter {
             // ponytail: one step; azooKey chains predictions (learning each pick with the last).
@@ -1592,6 +1597,25 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             model.start(original)
         }
+    }
+
+    /// 키보드가 떠 있는 동안 복사된 글을 기록에 담는다 (0.3초마다 바뀐 번호만 본다)
+    private func checkClipboard() {
+        guard hasFullAccess, Self.preferences?.clipHistory != false, !sensitive else { return }
+        if ClipHistory.capture(), session.keys.isEmpty, translationHost == nil { refreshCandidates() }
+    }
+
+    /// 클립보드 기록 패널: 누르면 넣고, 핀으로 고정, 밀어서 지우기
+    private func openClipHistory() {
+        closeTranslation()
+        session.commitForNewContext(client: client)
+        forgetTouches()
+        showPanel(TLKeyboardCard.clips(onClose: { [weak self] in self?.closeTranslation() },
+                                       onPick: { [weak self] text in
+                                           self?.closeTranslation()
+                                           self?.textDocumentProxy.insertText(text)
+                                           self?.refreshCandidates()
+                                       }))
     }
 
     /// 패널 높이: 키보드 위에 이만큼 붙는다 (아래쪽 요청 칸 포함)

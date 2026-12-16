@@ -49,6 +49,8 @@ struct TLKeyboardPage: View {
                 Toggle("스페이스 두 번으로 마침표", isOn: $preferences.doubleSpacePeriod)
                 Toggle("스페이스 옆 온점(.) 키", isOn: $preferences.periodKey)
                 Toggle("빈 추천 바에 붙여넣기", isOn: $preferences.clipboardChip)
+                Toggle("클립보드 기록", isOn: $preferences.clipHistory)
+                if preferences.clipHistory { NavigationLink("클립보드 기록 보기") { TLClipHistoryPage() } }
             } header: {
                 Text("키보드")
             } footer: {
@@ -535,5 +537,38 @@ struct TLCalibrationPage: View {
             TouchCalibrationRun.set(nil)
             Haptics.light()
         }
+    }
+}
+
+/// 앱에서 보는 클립보드 기록: 고정·지우기 (키보드가 떠 있을 때 복사된 것만 모인다)
+struct TLClipHistoryPage: View {
+    @State private var items = ClipHistory.load()
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(items) { item in
+                    HStack(alignment: .top) {
+                        Text(item.text).lineLimit(3)
+                        Spacer()
+                        Button {
+                            ClipHistory.togglePin(item.text); items = ClipHistory.load()
+                        } label: { Image(systemName: item.pinned ? "pin.fill" : "pin") }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .onDelete { idx in
+                    for i in idx { ClipHistory.remove(items[i].text) }
+                    items = ClipHistory.load()
+                }
+            } footer: {
+                Text("iOS는 키보드가 화면에 떠 있을 때만 클립보드를 볼 수 있게 해서, 그때 복사한 글만 모여요. 비밀번호 관리자에서 복사한 건 담지 않아요. 최대 \(ClipHistory.maxItems)개, 고정한 건 지우기에서 남아요.")
+            }
+            if items.contains(where: { !$0.pinned }) {
+                Button("고정 안 한 것 모두 지우기", role: .destructive) { ClipHistory.clear(); items = ClipHistory.load() }
+            }
+        }
+        .navigationTitle("클립보드 기록")
+        .onAppear { items = ClipHistory.load() }
     }
 }

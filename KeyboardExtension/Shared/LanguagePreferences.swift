@@ -45,6 +45,8 @@ struct LanguagePreferences: Equatable {
     var clipboardChip = true
     /// 추천 바 오른쪽 끝의 AI 버튼 (맞춤법)
     var aiButton = true
+    /// 클립보드 기록 (키보드가 떠 있을 때 복사된 것)
+    var clipHistory = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -53,7 +55,7 @@ struct LanguagePreferences: Equatable {
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
         ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
-        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton),
+        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory),
     ]
 
     /// The usual setups: who you talk to decides the pair.

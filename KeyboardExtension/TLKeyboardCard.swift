@@ -15,6 +15,11 @@ enum TLKeyboardCard {
     }
 
     @MainActor
+    static func clips(onClose: @escaping () -> Void, onPick: @escaping (String) -> Void) -> UIViewController {
+        UIHostingController(rootView: TLKeyboardPanel { TLClipPanel(onClose: onClose, onPick: onPick) })
+    }
+
+    @MainActor
     static func spell(_ model: TLSpellModel, sink: PanelSink, onClose: @escaping () -> Void,
                       onReplace: @escaping (String) -> Void) -> UIViewController {
         sink.onSubmit = { [weak model] in model?.refine($0) }
@@ -284,5 +289,60 @@ struct TLRequestRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+    }
+}
+
+// MARK: 클립보드 기록
+
+struct TLClipPanel: View {
+    let onClose: () -> Void
+    let onPick: (String) -> Void
+    @State private var items = ClipHistory.load()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "list.clipboard").font(.tl(size: 15, weight: .semibold))
+                Text("클립보드 기록").font(.tl(size: 15, weight: .semibold))
+                Spacer()
+                if items.contains(where: { !$0.pinned }) {
+                    Button("지우기") { ClipHistory.clear(); items = ClipHistory.load() }
+                        .font(.tl(size: 13)).foregroundStyle(.secondary)
+                }
+                Button(action: onClose) {
+                    Image(systemName: "xmark").font(.tl(size: 13, weight: .bold))
+                        .frame(width: 28, height: 28).background(Color.taFill, in: Circle())
+                }
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            if items.isEmpty {
+                Text("아직 없어요. 키보드가 떠 있을 때 복사한 글이 여기 모여요.")
+                    .font(.tl(size: 14)).foregroundStyle(.secondary).padding(14)
+            }
+            List {
+                ForEach(items) { item in
+                    Button { onPick(item.text) } label: {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(item.text).font(.tl(size: 15)).lineLimit(2).foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                            if item.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.taAccent) }
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { ClipHistory.remove(item.text); items = ClipHistory.load() } label: { Label("지우기", systemImage: "trash") }
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { ClipHistory.togglePin(item.text); items = ClipHistory.load() } label: {
+                            Label(item.pinned ? "고정 풀기" : "고정", systemImage: item.pinned ? "pin.slash" : "pin")
+                        }
+                        .tint(.taAccent)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+        .padding(.top, 6)
     }
 }
