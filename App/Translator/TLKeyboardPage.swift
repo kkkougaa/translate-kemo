@@ -13,6 +13,7 @@ struct TLKeyboardPage: View {
     @AppStorage(KeyFeedback.hapticsKey, store: LanguagePreferences.defaults) private var haptics = true
     @AppStorage(KeyFeedback.hapticStrengthKey, store: LanguagePreferences.defaults) private var hapticStrength = 1.0
     @AppStorage(KeyHaptics.styleKey, store: LanguagePreferences.defaults) private var hapticStyle = KeyHaptics.Style.tap.rawValue
+    @AppStorage(KeyFeedback.hintStyleKey, store: LanguagePreferences.defaults) private var hintStyle = 1
     @State private var hapticPreview = KeyHaptics()
 
     var body: some View {
@@ -47,6 +48,15 @@ struct TLKeyboardPage: View {
                 Toggle("번역·AI 창을 키 위로 올려 띄우기", isOn: $preferences.panelAbove)
                 Toggle("키보드 바탕색 고정 (앱마다 안 바뀌게)", isOn: $preferences.solidBackground)
                 Toggle("키 왼쪽 위에 영문 글자", isOn: $preferences.hints)
+                if preferences.hints {
+                    Picker("영문 글자 진하기", selection: $hintStyle) {
+                        Text("흐리게").tag(0)
+                        Text("진하게").tag(1)
+                        Text("굵게").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: hintStyle) { _ in KeyboardLive.bump() }
+                }
                 Toggle("누른 글자 크게 보기", isOn: $preferences.popup)
                 Toggle("스페이스 두 번으로 마침표", isOn: $preferences.doubleSpacePeriod)
                 Toggle("스페이스 옆 온점(.) 키", isOn: $preferences.periodKey)

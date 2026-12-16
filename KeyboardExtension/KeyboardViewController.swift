@@ -26,6 +26,9 @@ final class KeyboardViewController: UIInputViewController {
     private var lastShiftAt: CFTimeInterval = 0
     /// 123 mode: the letter keys type digits and symbols.
     private var numbers = false
+    /// 123 에서 기호를 친 뒤인지 (그 뒤 스페이스면 글자 자판으로)
+    private var typedSymbol = false
+    private var backFromNumbers = false
     /// Within 123 mode, the second symbol page (#+=) is showing.
     private var secondSymbols = false
     /// The word fix the keyboard just made (autocorrect, personal fix, or a text replacement): a ⌫
@@ -65,6 +68,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 테마의 글자 색 (기본: 시스템 글자 색)
     static var textColor: UIColor = .label
     static var hintColor: UIColor = .secondaryLabel
+    static var hintStyle = 1
     private var theme: KeyTheme?
     /// The shape set in the app, read as the keyboard comes up.
     private var shape = KeyShape()
@@ -387,8 +391,9 @@ final class KeyboardViewController: UIInputViewController {
             (Self.keyColor, Self.pressedKeyColor) = (colors.key, colors.pressed)
             theme = KeyTheme.current
             Self.textColor = theme.map { KeyTheme.color($0.text) } ?? .label
-            Self.hintColor = Self.textColor.withAlphaComponent(theme == nil ? 1 : 0.55)
-            if theme == nil { Self.hintColor = .secondaryLabel }
+            // 영문 글자: 흐리게 / 진하게 / 진하게 + 굵게 (설정)
+            Self.hintStyle = KeyFeedback.hintStyle
+            Self.hintColor = Self.textColor.withAlphaComponent([theme == nil ? 0.6 : 0.55, 0.8, 0.92][min(max(Self.hintStyle, 0), 2)])
             applyAppearance()
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
             // 눈에 안 보일 만큼만 칠해 두면 틈의 터치도 KeyStack.hitTest 로 와서 가까운 키로 간다.
@@ -506,6 +511,16 @@ final class KeyboardViewController: UIInputViewController {
         rebuildKeys()
     }
 
+    /// 123 ↔ 글자 자판
+    private func setNumbers(_ on: Bool) {
+        numbers = on
+        typedSymbol = false
+        secondSymbols = false // 123 always opens the first page
+        if shifted { shifted = false }
+        UIView.performWithoutAnimation { numbersKey?.configuration?.attributedTitle = Self.functionTitle(numbers ? "ABC" : "123"); numbersKey?.layoutIfNeeded() }
+        updateSymbolKeys()
+    }
+
     private func rebuildKeys() {
         session.commit(client: client)
         dropKeys()
@@ -607,6 +622,7 @@ final class KeyboardViewController: UIInputViewController {
         (downAt, keysBefore, gestured, lastInput) = ([:], [:], [], nil)
         shifted = false
         numbers = false
+        typedSymbol = false
         secondSymbols = false
     }
 
@@ -641,7 +657,11 @@ final class KeyboardViewController: UIInputViewController {
             // translate-kemo: 모서리엔 영문 글자 (영어·일본어 로마자도 이 자판으로 친다). 가운데는 자모 (label)
             let hint = UILabel()
             hint.tag = Self.hintTag
-            hint.font = Self.font(10)
+            hint.font = Self.hintStyle >= 2
+                ? TLFont.uiFont(10.5 * Self.scale * Self.fontScale, weight: .bold, bundle: Bundle(for: KeyboardViewController.self))
+                : Self.hintStyle == 1
+                ? TLFont.uiFont(10 * Self.scale * Self.fontScale, weight: .medium, bundle: Bundle(for: KeyboardViewController.self))
+                : Self.font(10)
             hint.textColor = Self.hintColor
             hint.isUserInteractionEnabled = false
             hint.translatesAutoresizingMaskIntoConstraints = false
@@ -987,11 +1007,7 @@ final class KeyboardViewController: UIInputViewController {
             updateSymbolKeys()
             return
         case "123":
-            numbers.toggle()
-            secondSymbols = false // 123 always opens the first page
-            if shifted { shifted = false }
-            UIView.performWithoutAnimation { numbersKey?.configuration?.attributedTitle = Self.functionTitle(numbers ? "ABC" : "123"); numbersKey?.layoutIfNeeded() }
-            updateSymbolKeys()
+            setNumbers(!numbers)
             return
         case "⌫":
             if client.sink == nil { // 패널 요청 칸에 쓰는 중엔 되돌리기 없이 그냥 지운다
@@ -1034,6 +1050,7 @@ final class KeyboardViewController: UIInputViewController {
             }
             autocorrect()
             key = .printable(" ")
+            backFromNumbers = numbers && typedSymbol // 기호 치고 띄어쓰기: 글자 자판으로 (아이폰 기본 키보드처럼, 숫자만 쳤으면 그대로)
         case "return":
             // 일본어를 치는 중: 엔터는 친 히라가나 그대로 확정 (맨 앞 추천이 히라가나라서)
             if !session.typingCandidates.isEmpty {
@@ -1047,6 +1064,7 @@ final class KeyboardViewController: UIInputViewController {
         case _ where numbers && title.count == 1 && symbol(title.first!) != nil:
             let symbol = symbol(title.first!)!
             if Self.wordEnds.contains(String(symbol)) { autocorrect() }
+            if !symbol.isNumber { typedSymbol = true }
             key = .printable(symbol)
         default:
             if Self.wordEnds.contains(title) { autocorrect() } // as Space does: "dont." is "don't."
@@ -1058,6 +1076,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         let before = session.keys
         send(key, touch: touch)
+        if backFromNumbers {
+            backFromNumbers = false
+            setNumbers(false)
+        }
         learnFromBackspace(key, touch: touch, keysBefore: before)
     }
 

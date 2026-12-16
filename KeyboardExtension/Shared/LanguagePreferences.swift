@@ -117,4 +117,7 @@ enum KeyFeedback {
     static let hapticStrengthKey = "kbHapticStrength"
     /// 햅틱 세기 배수 (0.5 ~ 1.5, 기본 1)
     static var hapticStrength: Double { LanguagePreferences.defaults?.object(forKey: hapticStrengthKey) as? Double ?? 1 }
+    /// 키 왼쪽 위 영문 글자: 0 흐리게(예전), 1 진하게(기본), 2 진하게 + 굵게
+    static let hintStyleKey = "kbHintStyle"
+    static var hintStyle: Int { LanguagePreferences.defaults?.object(forKey: hintStyleKey) as? Int ?? 1 }
 }
