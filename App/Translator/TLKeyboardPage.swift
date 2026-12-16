@@ -755,7 +755,8 @@ struct TLSymbolLayoutPage: View {
 /// 키보드가 언어를 배운 단어 (변환 버튼, 지우고 다시 치기). 잘못 배운 건 밀어서 지우고, AI 로 한 번에 점검한다.
 struct TLLearnedPage: View {
     @State private var words = LearnLog.load()
-    @State private var flagged: [String: String] = [:] // 키 → AI 가 본 문제
+    @State private var flagged = TLLearnAudit.flagged // 키 → AI 가 본 문제
+    @State private var pendingCount = TLLearnAudit.unchecked().count
     @State private var checking = false
     @State private var message = ""
 
@@ -766,21 +767,21 @@ struct TLLearnedPage: View {
                     Task { await check() }
                 } label: {
                     HStack {
-                        Label("AI 로 점검하기", systemImage: "sparkle")
+                        Label(pendingCount > 0 ? "새로 배운 \(pendingCount)개 AI 로 점검하기" : "AI 로 점검하기", systemImage: "sparkle")
                         if checking { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(checking || words.isEmpty)
+                .disabled(checking || pendingCount == 0)
                 if !flagged.isEmpty {
                     Button("이상한 것 \(flagged.count)개 모두 지우기", role: .destructive) {
                         LearnLog.remove(Array(flagged.keys))
-                        flagged = [:]
-                        words = LearnLog.load()
+                        TLLearnAudit.clear(Array(flagged.keys))
+                        refresh()
                         KeyboardLive.bump()
                     }
                 }
             } footer: {
-                Text(message.isEmpty ? "점검은 잘못 배운 것 같은 단어 (영어 단어를 한글로, 이름 같은 말을 엉뚱하게 등) 를 골라 표시만 해요. 지울지는 직접 정해요." : message)
+                Text(message.isEmpty ? "점검은 지난 점검 뒤에 새로 배운 단어만 봐요. 잘못 배운 것 같은 단어 (영어 단어를 한글로 등) 를 표시만 하고, 지울지는 직접 정해요. 앱을 열 때 지난 점검에서 일주일이 지났으면 알아서 점검하고, 이상한 게 있으면 알림을 보내요." + lastText : message)
             }
             Section {
                 if words.isEmpty {
@@ -796,15 +797,21 @@ struct TLLearnedPage: View {
                         }
                         Text(w.keys).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
                         if let why = flagged[w.keys] {
-                            Label(why, systemImage: "exclamationmark.triangle.fill")
-                                .font(.tl(size: 12)).foregroundStyle(.orange)
+                            HStack {
+                                Label(why, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.tl(size: 12)).foregroundStyle(.orange)
+                                Spacer()
+                                Button("괜찮아요") { TLLearnAudit.clear([w.keys]); refresh() }
+                                    .font(.tl(size: 12)).buttonStyle(.borderless)
+                            }
                         }
                     }
                 }
                 .onDelete { idx in
-                    LearnLog.remove(idx.map { words[$0].keys })
-                    idx.forEach { flagged[words[$0].keys] = nil }
-                    words = LearnLog.load()
+                    let keys = idx.map { words[$0].keys }
+                    LearnLog.remove(keys)
+                    TLLearnAudit.clear(keys)
+                    refresh()
                     KeyboardLive.bump()
                 }
             } header: {
@@ -815,41 +822,34 @@ struct TLLearnedPage: View {
         }
         .navigationTitle("학습한 단어")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { words = LearnLog.load() }
+        .onAppear { refresh() }
+    }
+
+    private var lastText: String {
+        guard let d = TLLearnAudit.lastChecked else { return "" }
+        return "\n마지막 점검: " + d.formatted(date: .abbreviated, time: .shortened)
     }
 
     static func languageName(_ l: String) -> String {
         ["korean": "한국어", "english": "영어", "japanese": "일본어", "mixed": "영어+조사"][l] ?? l
     }
 
-    /// 배운 단어를 제미나이에 보내 이상한 것만 골라 받는다 ({"키": "이유"} JSON)
+    /// 지난 점검 뒤에 새로 배운 것만 본다
     private func check() async {
-        let store = TLStore.shared
-        guard !store.apiKey.trimmed.isEmpty else { message = "설정에서 Gemini API 키를 먼저 넣어 주세요."; return }
         checking = true
         defer { checking = false }
-        let lines = words.prefix(200).map { "\($0.keys)\t\($0.text)\t\(Self.languageName($0.language))" }.joined(separator: "\n")
-        let prompt = """
-        한국어·영어·일본어를 섞어 쓰는 키보드가 사용자에게서 배운 단어 목록이다.
-        각 줄: 친 키(영문 자판 그대로) [탭] 키보드가 넣게 된 글 [탭] 언어.
-        사용자가 실수로 잘못 가르친 것 같은 줄만 골라라. 예: 흔한 영어 단어인데 한글로 배운 것, 뜻이 없는 글자 조합, 오타가 그대로 굳은 것.
-        이름·신조어·줄임말·인터넷 말투는 정상으로 본다. 애매하면 고르지 마라.
-        출력은 JSON 객체 하나만: {"친 키": "짧은 이유 (한국어)"}. 고를 게 없으면 {}.
-        목록:
-        \(lines)
-        """
-        var gen: [String: Any] = ["temperature": 0, "responseMimeType": "application/json"]
-        if !store.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(store.effectiveModel) }
-        let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
-        do {
-            let obj = try await Gemini.generate(model: store.effectiveModel, key: store.apiKey.trimmed, body: body, timeout: 40)
-            let text = Gemini.texts(obj)
-            let found = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String]) ?? [:]
-            let known = Set(words.map(\.keys))
-            flagged = found.filter { known.contains($0.key) }
-            message = flagged.isEmpty ? "다 괜찮아 보여요 👍" : "이상해 보이는 것 \(flagged.count)개를 표시했어요."
-        } catch {
-            message = "점검 실패: " + error.localizedDescription
+        switch await TLLearnAudit.run() {
+        case .noKey: message = "설정에서 Gemini API 키를 먼저 넣어 주세요."
+        case .nothingNew: message = "지난 점검 뒤에 새로 배운 단어가 없어요."
+        case .done(let n): message = n == 0 ? "새로 배운 \(pendingCount)개 모두 괜찮아 보여요 👍" : "새로 배운 것 중 \(n)개가 이상해 보여요."
+        case .failed(let e): message = "점검 실패: " + e
         }
+        refresh()
+    }
+
+    private func refresh() {
+        words = LearnLog.load()
+        flagged = TLLearnAudit.flagged
+        pendingCount = TLLearnAudit.unchecked().count
     }
 }

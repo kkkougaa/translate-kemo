@@ -79,7 +79,7 @@ struct TranslatorView: View {
         }
         .sheet(item: $drawerSheet) { r in drawerPage(r) }
         .tint(.tlAccent)
-        .task { TLShare.publish() }
+        .task { TLShare.publish(); await TLLearnAudit.autoRunIfDue() }
         // 앱을 내리는 순간에도 쓰던 글을 저장한다 (자동 저장은 잠깐 멈춰야 돈다)
         .onChange(of: scenePhase) { _, p in if p != .active { m.saveDraft() } }
     }
