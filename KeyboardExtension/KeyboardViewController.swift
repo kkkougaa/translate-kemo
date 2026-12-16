@@ -158,18 +158,26 @@ final class KeyboardViewController: UIInputViewController {
         let globe = needsInputModeSwitchKey
         let mode = fieldMode
         builtMode = mode
-        let rows: [[(String, CGFloat)]] = [
-            "qwertyuiop".map { (String($0), 1) },
-            "asdfghjkl".map { (String($0), 1) },
-            "zxcvbnm".map { (String($0), 1) },
-            [("123", 1.25)] + (globe ? [("🌐", 1.25)] : []) + [("한あA", 1.25)]
-                + (mode == .email ? [("space", globe ? 2.25 : 3.5), ("@", 1), (".", 1)]
-                : mode == .url ? (globe ? [] : [("/", 1)]) + [("space", 2.25), (".", 1), (".com", 1.25)]
-                : Self.preferences?.periodKey == false
-                    ? [("space", globe ? 4.25 : 5.5)] // 온점 키를 빼면 그 자리를 스페이스가 쓴다
-                    : [("space", globe ? 3.25 : 4.5), (".", 1)])
-                + [("return", 2)],
-        ]
+        typealias Key = (String, CGFloat)
+        var bottom: [Key] = [("123", 1.25)]
+        if globe { bottom.append(("🌐", 1.25)) }
+        bottom.append(("한あA", 1.25))
+        switch mode {
+        case .email:
+            bottom += [("space", globe ? 2.25 : 3.5), ("@", 1), (".", 1)]
+        case .url:
+            if !globe { bottom.append(("/", 1)) }
+            bottom += [("space", 2.25), (".", 1), (".com", 1.25)]
+        case .normal:
+            if Self.preferences?.periodKey == false {
+                bottom.append(("space", globe ? 4.25 : 5.5)) // 온점 키를 빼면 그 자리를 스페이스가 쓴다
+            } else {
+                bottom += [("space", globe ? 3.25 : 4.5), (".", 1)]
+            }
+        }
+        bottom.append(("return", 2))
+        let letterRow: (String) -> [Key] = { $0.map { (String($0), 1) } }
+        let rows: [[Key]] = [letterRow("qwertyuiop"), letterRow("asdfghjkl"), letterRow("zxcvbnm"), bottom]
         let rowGap = shape.rowGap * Self.scale
         candidateRow.spacing = 4
         let candidates = UIScrollView()
