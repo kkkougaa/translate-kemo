@@ -110,6 +110,8 @@ final class KeyboardViewController: UIInputViewController {
     /// a 36pt candidate bar. The system's last row reaches 3⅔pt lower than iOS lets a third-party
     /// keyboard draw (it clips there), so our last row is that much shorter (`clipped`).
     /// Every key is a multiple of one key pitch (a tenth of the width inside the margins).
+    /// 추천 막대와 첫 줄 키 사이
+    private static let barGap: CGFloat = 12
     private static let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3, barHeight: CGFloat = 36, clipped: CGFloat = 11 / 3
     /// On a full-width iPad keyboard, heights, margins and type are this much bigger (widths follow
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
@@ -243,7 +245,9 @@ final class KeyboardViewController: UIInputViewController {
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = rowGap
-        stack.setCustomSpacing(0, after: bar)
+        // 막대 아래 간격: iOS 26 키보드는 막대 위에 유리판 여백(약 17pt)이 늘 있어서, 아이콘이 키에
+        // 붙어 보였다 (위 20pt, 아래 3pt). 아래에도 그만큼 비워 막대가 가운데 오게 한다.
+        stack.setCustomSpacing(Self.barGap * Self.scale, after: bar)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
@@ -267,7 +271,7 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + rowGap * 3 + shape.bottom
+        let total = (Self.barHeight + Self.barGap + keyHeight * 4 - Self.clipped) * Self.scale + rowGap * 3 + shape.bottom
         contentHeight?.isActive = false
         keysHeight = total
         let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
