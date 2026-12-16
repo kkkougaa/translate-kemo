@@ -138,7 +138,7 @@ struct TLEngineBadge: View {
                     .scaledToFit()
                     .frame(height: height - 5)
                 Text("PLaMo")
-                    .font(.system(size: height, weight: .semibold))
+                    .font(.tl(size: height, weight: .semibold))
                     .tracking(-0.3)
                     .foregroundStyle(Color.primary)
             }
@@ -151,7 +151,7 @@ struct TLEngineBadge: View {
                     .scaledToFit()
                     .frame(width: height, height: height)
                 Text("Gemini")
-                    .font(.system(size: height, weight: .semibold))
+                    .font(.tl(size: height, weight: .semibold))
                     .tracking(-0.3)
                     .foregroundStyle(Color.primary)
             }

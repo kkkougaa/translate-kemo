@@ -102,17 +102,10 @@ final class KeyboardViewController: UIInputViewController {
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
     /// ponytail: one factor for every iPad size, per-model numbers if one looks off.
     private static var scale: CGFloat = 1
-    private static func font(_ size: CGFloat) -> UIFont { pretendard(size * scale) }
-
-    /// translate-kemo: 키 글씨는 Pretendard(OFL, Fonts/). 확장 번들(테스트에선 테스트 번들)에서 처음 한 번 등록한다.
-    private static let registeredPretendard: Bool = {
-        guard let url = Bundle(for: KeyboardViewController.self).url(forResource: "Pretendard-Regular", withExtension: "otf") else { return false }
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        return true
-    }()
-    static func pretendard(_ size: CGFloat) -> UIFont {
-        _ = registeredPretendard
-        return UIFont(name: "Pretendard-Regular", size: size) ?? .systemFont(ofSize: size)
+    /// translate-kemo: 키 글씨는 앱 설정에서 고른 글꼴 (기본 Pretendard, Shared/TLFont.swift).
+    /// Pretendard 파일은 확장 번들(테스트에선 테스트 번들)의 Fonts/ 에 있다.
+    private static func font(_ size: CGFloat) -> UIFont {
+        TLFont.uiFont(size * scale, bundle: Bundle(for: KeyboardViewController.self))
     }
     private var currentScale: CGFloat {
         traitCollection.userInterfaceIdiom == .pad && traitCollection.horizontalSizeClass == .regular ? 1.3 : 1
@@ -201,6 +194,9 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         KeyboardSaved.note()
+        // 앱에서 글꼴을 바꿨을 수 있으니 다시 읽고, 앱 그룹이 통하는지 앱에 알린다
+        TLFont.reset()
+        TLFont.markKeyboardSeen()
         let current = LanguagePreferences.load()
         if current != Self.preferences {
             Self.preferences = current

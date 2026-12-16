@@ -177,6 +177,7 @@ targets:
     sources:
       - path: KeyboardExtension
         excludes: ["*.txt"]
+      - path: Shared/TLFont.swift
     dependencies:
       - package: SeamtypeCore
     # 판단 엔진의 언어 모델(txt)과 azooKey 일본어 사전을 확장 안에 넣는다 (KoEnJa 와 같은 방식)
@@ -220,6 +221,7 @@ targets:
       - path: KeyboardTests
       - path: KeyboardExtension
         excludes: ["*.txt", "*.xcprivacy", "*.entitlements", "Info.plist"]
+      - path: Shared/TLFont.swift
     dependencies:
       - package: SeamtypeCore
     settings:

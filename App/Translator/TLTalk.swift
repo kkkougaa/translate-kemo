@@ -394,7 +394,7 @@ struct TLTalkPage: View {
                 VStack(spacing: 8) {
                     if m.turns.isEmpty && m.pSrc.isEmpty {
                         Text(m.mic ? "말하면 여기에 쌓여요" : "")
-                            .font(.system(size: 14))
+                            .font(.tl(size: 14))
                             .foregroundStyle(Color.tlText3)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 200)
@@ -442,17 +442,17 @@ struct TLTalkPage: View {
                     Circle().fill(TLTalkModel.hue(String(t.who.dropFirst()))).frame(width: 6, height: 6)
                     Text(m.whoName(t.who))
                 }
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.tl(size: 10.5, weight: .semibold))
                 .foregroundStyle(Color.tlText3)
                 .padding(.horizontal, 4)
             }
             VStack(alignment: .leading, spacing: 3) {
                 dstText
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.tl(size: 16, weight: .semibold))
                     .lineSpacing(3)
                 if !t.src.isEmpty || !ps.isEmpty {
                     (Text(t.src) + Text(ps).foregroundColor(Color.tlText3.opacity(0.35)))
-                        .font(.system(size: 11.5))
+                        .font(.tl(size: 11.5))
                         .foregroundColor(Color.tlText3)
                         .lineSpacing(2)
                 }
@@ -470,7 +470,7 @@ struct TLTalkPage: View {
     private var compose: some View {
         VStack(spacing: 8) {
             TextField("한국어로 입력", text: $m.typed, axis: .vertical)
-                .font(.system(size: 16))
+                .font(.tl(size: 16))
                 .lineLimit(2...5)
                 .focused($typing)
                 .padding(.horizontal, 14).padding(.vertical, 10)
@@ -478,11 +478,11 @@ struct TLTalkPage: View {
             if m.previewVisible {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(m.prevDst)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.tl(size: 16, weight: .semibold))
                         .foregroundStyle(m.prevWaiting ? Color.tlText3 : Color.tlAccentDark)
                         .textSelection(.enabled)
                     if m.yomiWanted && !m.prevYomi.isEmpty {
-                        Text(m.prevYomi).font(.system(size: 13)).foregroundStyle(Color.tlText3)
+                        Text(m.prevYomi).font(.tl(size: 13)).foregroundStyle(Color.tlText3)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -492,7 +492,7 @@ struct TLTalkPage: View {
             HStack(spacing: 8) {
                 Button { m.clearTyped(); typing = true } label: {
                     Text("지우기")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.tl(size: 15, weight: .semibold))
                         .foregroundStyle(Color.tlText2)
                         .frame(maxWidth: .infinity).frame(height: 42)
                         .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -500,7 +500,7 @@ struct TLTalkPage: View {
                 .buttonStyle(.plain)
                 Button { m.sendTyped() } label: {
                     Text("대화에 넣기")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.tl(size: 15, weight: .semibold))
                         .foregroundStyle(Color.tlOnAccent)
                         .frame(maxWidth: .infinity).frame(height: 42)
                         .tlAccentGlass(cornerRadius: 12)
@@ -520,7 +520,7 @@ struct TLTalkPage: View {
         VStack(spacing: 8) {
             if let s = m.say {
                 Text(s)
-                    .font(.system(size: 12.5))
+                    .font(.tl(size: 12.5))
                     .foregroundStyle(Color.tlText2)
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
@@ -543,7 +543,7 @@ struct TLTalkPage: View {
                     typing = m.composeOpen
                 } label: {
                     Image(systemName: "keyboard")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.tl(size: 18, weight: .medium))
                         .foregroundStyle(m.composeOpen ? Color.tlAccentDark : Color.tlText2)
                         .frame(width: 50, height: 50)
                         .background(m.composeOpen ? Color.tlAccent.opacity(0.13) : Color.tlFill,
@@ -556,10 +556,10 @@ struct TLTalkPage: View {
                 Button { m.toggleMic() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: m.mic ? "stop.fill" : "mic")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.tl(size: 16, weight: .semibold))
                         Text(m.mic ? "멈추기" : "듣기 시작")
                     }
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.tl(size: 16, weight: .semibold))
                     .foregroundStyle(m.mic ? Color.tlRed : Color.tlOnAccent)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
@@ -599,13 +599,13 @@ struct TLTalkSettings: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("대화 설정")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.tl(size: 20, weight: .bold))
                     .tracking(-0.5)
                     .padding(.top, 22).padding(.bottom, 6)
 
                 head("번역")
                 Toggle("Gemini로 다시 번역", isOn: $m.refine)
-                    .font(.system(size: 16))
+                    .font(.tl(size: 16))
                     .tint(.tlAccent)
                     .changeHaptic(m.refine)
                     .padding(.vertical, 6)
@@ -614,7 +614,7 @@ struct TLTalkSettings: View {
                 let seen = m.seenSpeakers
                 if seen.isEmpty {
                     Text("아직 상대가 말하기 전이에요.\n목소리가 들어오면 여기에 A·B·C 로 나타나요.")
-                        .font(.system(size: 14))
+                        .font(.tl(size: 14))
                         .foregroundStyle(Color.tlText3)
                         .lineSpacing(3)
                         .padding(.vertical, 8)
@@ -622,14 +622,14 @@ struct TLTalkSettings: View {
                     ForEach(seen, id: \.self) { n in
                         HStack(spacing: 10) {
                             Text(TLTalkModel.letter(n))
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.tl(size: 13, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 28, height: 28)
                                 .background(TLTalkModel.hue(n), in: Circle())
                             TextField("이름", text: Binding(
                                 get: { m.names[n] ?? "" },
                                 set: { m.names[n] = String($0.prefix(12)) }))
-                                .font(.system(size: 16))
+                                .font(.tl(size: 16))
                                 .padding(.horizontal, 12).padding(.vertical, 9)
                                 .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
@@ -639,7 +639,7 @@ struct TLTalkSettings: View {
 
                 Button { dismiss() } label: {
                     Text("닫기")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.tl(size: 15, weight: .semibold))
                         .foregroundStyle(Color.tlOnAccent)
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .tlAccentGlass(cornerRadius: 12)
@@ -656,7 +656,7 @@ struct TLTalkSettings: View {
 
     private func head(_ s: String) -> some View {
         Text(s)
-            .font(.system(size: 12.5, weight: .bold))
+            .font(.tl(size: 12.5, weight: .bold))
             .foregroundStyle(Color.tlText3)
             .padding(.top, 14).padding(.bottom, 4)
     }

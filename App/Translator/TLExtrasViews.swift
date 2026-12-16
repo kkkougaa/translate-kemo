@@ -105,7 +105,7 @@ struct TLDictSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text(target.text.count > 36 ? String(target.text.prefix(36)) + "…" : target.text)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.tl(size: 22, weight: .bold))
                     .tracking(-0.4)
                     .textSelection(.enabled)
                 Spacer()
@@ -119,13 +119,13 @@ struct TLDictSheet: View {
             if target.mode == .meaning {
                 VStack(alignment: .leading, spacing: 8) {
                     if !reading.isEmpty {
-                        Text(reading).font(.system(size: 15)).foregroundStyle(Color.tlAccentDark)
+                        Text(reading).font(.tl(size: 15)).foregroundStyle(Color.tlAccentDark)
                     }
                     if loading {
-                        Text("찾는 중…").font(.system(size: 14)).foregroundStyle(Color.tlText3)
+                        Text("찾는 중…").font(.tl(size: 14)).foregroundStyle(Color.tlText3)
                     } else {
                         Text(meaning)
-                            .font(.system(size: 15))
+                            .font(.tl(size: 15))
                             .lineSpacing(4)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +134,7 @@ struct TLDictSheet: View {
             } else {
                 HStack(spacing: 8) {
                     TextField("예) 더 정중하게 / 다른 단어로", text: $altText)
-                        .font(.system(size: 16))
+                        .font(.tl(size: 16))
                         .focused($altFocused)
                         .submitLabel(.send)
                         .onSubmit(applyAlt)
@@ -142,7 +142,7 @@ struct TLDictSheet: View {
                         .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     Button(action: applyAlt) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.tl(size: 16, weight: .bold))
                             .foregroundStyle(Color.tlOnAccent)
                             .frame(width: 40, height: 40)
                             .tlAccentGlass()
@@ -152,7 +152,7 @@ struct TLDictSheet: View {
                     .opacity(altText.trimmed.isEmpty ? 0.5 : 1)
                 }
                 if !altStatus.isEmpty {
-                    Text(altStatus).font(.system(size: 13)).foregroundStyle(Color.tlText2)
+                    Text(altStatus).font(.tl(size: 13)).foregroundStyle(Color.tlText2)
                 }
             }
             Spacer(minLength: 0)
@@ -248,7 +248,7 @@ struct TLOverlayView: View {
         let grow: CGFloat = h < 22 ? min(2.4, 22 / max(h, 1)) : 1
         let hh = h * grow
         return Text(src ? it.src : it.dst)
-            .font(.system(size: max(9, h * 0.78)))
+            .font(.tl(size: max(9, h * 0.78)))
             .minimumScaleFactor(max(0.05, 9 / max(h * 0.78, 9)))
             .multilineTextAlignment(.center)
             .foregroundStyle(col?.fg ?? Color.primary)
@@ -281,7 +281,7 @@ struct TLBigView: View {
                 Color.tlCard.ignoresSafeArea()
                 VStack(spacing: 14) {
                     Text(text)
-                        .font(.system(size: 170, weight: .medium))
+                        .font(.tl(size: 170, weight: .medium))
                         .tracking(-0.4)
                         .lineSpacing(6)
                         .minimumScaleFactor(0.07)
@@ -290,7 +290,7 @@ struct TLBigView: View {
                     if !sub.isEmpty {
                         Divider()
                         Text(sub)
-                            .font(.system(size: 14))
+                            .font(.tl(size: 14))
                             .foregroundStyle(Color.tlText3)
                             .multilineTextAlignment(.center)
                             .lineLimit(4)
@@ -388,7 +388,7 @@ struct TLRubyText: View {
         VStack(alignment: .leading, spacing: fontSize * 0.3) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, units in
                 if units.isEmpty {
-                    Text(" ").font(.system(size: fontSize))
+                    Text(" ").font(.tl(size: fontSize))
                 } else {
                     TLFlow(spacing: 0, lineSpacing: fontSize * 0.2) {
                         ForEach(Array(units.enumerated()), id: \.offset) { _, u in unit(u) }
@@ -402,12 +402,12 @@ struct TLRubyText: View {
     private func unit(_ u: Unit) -> some View {
         VStack(spacing: 0) {
             Text(u.ruby ?? " ")
-                .font(.system(size: fontSize * 0.5))
+                .font(.tl(size: fontSize * 0.5))
                 .foregroundStyle(u.ruby == nil ? Color.clear : Color.tlText2)
                 .lineLimit(1)
                 .fixedSize()
             Text(u.base)
-                .font(.system(size: fontSize))
+                .font(.tl(size: fontSize))
                 .fixedSize()
         }
     }

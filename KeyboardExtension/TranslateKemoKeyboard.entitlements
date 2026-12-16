@@ -2,7 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- 앱 그룹(group.com.kouga.kemotranslate)은 developer.apple.com 에서 키보드 번들 ID 에 그룹을 붙인 뒤 넣는다.
-	     무서명 빌드엔 어차피 안 박힌다. 그룹이 없으면 키보드 설정·학습은 키보드 안에만 남는다. -->
+	<!-- 앱과 글꼴 설정·학습을 나눈다. 무서명 ipa 는 설치 도구(Feather 등)가 인증서에 맞게 다시 박는다.
+	     앱 설정 → 모양 → 글꼴의 "키보드 연결됨"이 뜨면 그룹이 통하는 것. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.kouga.kemotranslate</string>
+	</array>
 </dict>
 </plist>

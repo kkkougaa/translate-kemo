@@ -358,7 +358,7 @@ struct TLStudyPage: View {
                 HStack(spacing: 10) {
                     if !m.progress.isEmpty {
                         Text(m.progress)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.tl(size: 14, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(Color.tlText3)
                     }
@@ -392,7 +392,7 @@ struct TLStudyPage: View {
         case .empty:
             VStack(spacing: 16) {
                 Text(m.err.isEmpty ? "낼 문제가 없어요" : m.err)
-                    .font(.system(size: 15))
+                    .font(.tl(size: 15))
                     .foregroundStyle(Color.tlText3)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -415,10 +415,10 @@ struct TLStudyPage: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 9) {
                 Text(q.src)
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.tl(size: 12.5, weight: .bold))
                     .foregroundStyle(Color.tlAccentDark)
                 Text(q.ko)
-                    .font(.system(size: 23, weight: .semibold))
+                    .font(.tl(size: 23, weight: .semibold))
                     .tracking(-0.5)
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
@@ -428,7 +428,7 @@ struct TLStudyPage: View {
             .tlCard()
 
             TextField(m.tgtName + "로 써보기", text: $m.ans, axis: .vertical)
-                .font(.system(size: 18))
+                .font(.tl(size: 18))
                 .lineSpacing(5)
                 .lineLimit(3...8)
                 .focused($inputFocused)
@@ -443,7 +443,7 @@ struct TLStudyPage: View {
 
             if let h = m.hint {
                 Text(h)
-                    .font(.system(size: 15))
+                    .font(.tl(size: 15))
                     .lineSpacing(3)
                     .foregroundStyle(Color.tlAccentDark)
                     .textSelection(.enabled)
@@ -465,7 +465,7 @@ struct TLStudyPage: View {
     private func mini(_ title: String, disabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.tl(size: 14.5, weight: .semibold))
                 .foregroundStyle(Color.tlText2)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
@@ -486,15 +486,15 @@ struct TLStudyPage: View {
                 HStack(alignment: .top, spacing: 9) {
                     TLVerdictPill(v: r?.v ?? "soso", text: TLStudyModel.verdictText[r?.v ?? "soso"] ?? "통하긴 함")
                     Text(q.ko)
-                        .font(.system(size: 14.5))
+                        .font(.tl(size: 14.5))
                         .foregroundStyle(Color.tlText2)
                         .lineLimit(2)
                         .padding(.top, 3)
                 }
                 if m.shown.isEmpty {
-                    Text("답을 안 쓰고 넘겼어요").font(.system(size: 16)).foregroundStyle(Color.tlText3)
+                    Text("답을 안 쓰고 넘겼어요").font(.tl(size: 16)).foregroundStyle(Color.tlText3)
                 } else {
-                    Text(m.shown).font(.system(size: 19)).lineSpacing(4).textSelection(.enabled)
+                    Text(m.shown).font(.tl(size: 19)).lineSpacing(4).textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,7 +504,7 @@ struct TLStudyPage: View {
             if let alts = r?.alts, !alts.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("이렇게 씀")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.tl(size: 12.5, weight: .bold))
                         .foregroundStyle(Color.tlText3)
                         .padding(.bottom, 5)
                     ForEach(alts, id: \.self) { a in
@@ -512,13 +512,13 @@ struct TLStudyPage: View {
                         HStack(alignment: .top, spacing: 9) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(a.ja)
-                                    .font(.system(size: 18, weight: .semibold))
+                                    .font(.tl(size: 18, weight: .semibold))
                                     .foregroundStyle(Color.tlAccentDark)
                                     .lineSpacing(3)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !a.yomi.isEmpty {
                                     Text(a.yomi)
-                                        .font(.system(size: 12.5))
+                                        .font(.tl(size: 12.5))
                                         .foregroundStyle(Color.tlText3)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -537,14 +537,14 @@ struct TLStudyPage: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 if let why = r?.why, !why.isEmpty {
-                    Text(why).font(.system(size: 15.5)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+                    Text(why).font(.tl(size: 15.5)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                 }
                 if let r, !r.word.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(r.word).font(.system(size: 16.5, weight: .bold)).foregroundStyle(Color.tlAccentDark)
+                        Text(r.word).font(.tl(size: 16.5, weight: .bold)).foregroundStyle(Color.tlAccentDark)
                         let t = r.wordWhy.isEmpty ? r.wordKo : r.wordWhy
                         if !t.isEmpty {
-                            Text(t).font(.system(size: 14)).lineSpacing(4).foregroundStyle(Color.tlText2)
+                            Text(t).font(.tl(size: 14)).lineSpacing(4).foregroundStyle(Color.tlText2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -561,10 +561,10 @@ struct TLStudyPage: View {
                 if let r, !r.word.isEmpty {
                     Button { m.addToGlossary() } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "plus").font(.system(size: 15, weight: .bold))
+                            Image(systemName: "plus").font(.tl(size: 15, weight: .bold))
                             Text("용어집")
                         }
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.tl(size: 15.5, weight: .semibold))
                         .foregroundStyle(Color.tlText2)
                         .padding(.horizontal, 15)
                         .frame(height: 52)
@@ -587,7 +587,7 @@ struct TLStudyPage: View {
         VStack(spacing: 10) {
             VStack(spacing: 15) {
                 Text("\(m.ok) / \(m.list.count)")
-                    .font(.system(size: 58, weight: .bold))
+                    .font(.tl(size: 58, weight: .bold))
                     .tracking(-2)
                     .monospacedDigit()
                     .foregroundStyle(Color.tlAccentDark)
@@ -607,7 +607,7 @@ struct TLStudyPage: View {
             }
             Button { m.start() } label: {
                 Text("다시 하기")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.tl(size: 16, weight: .semibold))
                     .foregroundStyle(Color.tlText2)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
@@ -631,7 +631,7 @@ struct TLStudyOptsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("조절")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.tl(size: 20, weight: .bold))
                     .tracking(-0.5)
                     .padding(.top, 22).padding(.bottom, 4)
 
@@ -655,7 +655,7 @@ struct TLStudyOptsSheet: View {
                             save()
                         } label: {
                             Text(t)
-                                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                                .font(.tl(size: 14, weight: on ? .semibold : .regular))
                                 .foregroundStyle(on ? Color.tlOnAccent : Color.primary)
                                 .padding(.horizontal, 13)
                                 .frame(height: 34)
@@ -682,7 +682,7 @@ struct TLStudyOptsSheet: View {
 
     private func label(_ s: String) -> some View {
         Text(s)
-            .font(.system(size: 12.5, weight: .bold))
+            .font(.tl(size: 12.5, weight: .bold))
             .foregroundStyle(Color.tlText3)
             .padding(.horizontal, 4).padding(.top, 15).padding(.bottom, 7)
     }
@@ -693,11 +693,11 @@ struct TLStudyOptsSheet: View {
             save()
         } label: {
             HStack(spacing: 8) {
-                Text(title).font(.system(size: 16)).foregroundStyle(.primary)
-                if let n { Text("\(n)").font(.system(size: 15)).foregroundStyle(Color.tlText3) }
+                Text(title).font(.tl(size: 16)).foregroundStyle(.primary)
+                if let n { Text("\(n)").font(.tl(size: 15)).foregroundStyle(Color.tlText3) }
                 Spacer()
                 Image(systemName: "checkmark")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.tl(size: 15, weight: .bold))
                     .foregroundStyle(Color.tlAccent)
                     .opacity(o.range == k ? 1 : 0)
             }

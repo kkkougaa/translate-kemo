@@ -145,7 +145,7 @@ struct TLVerdictPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .bold))
+            .font(.tl(size: 13, weight: .bold))
             .foregroundStyle(fg)
             .padding(.horizontal, 11).padding(.vertical, 5)
             .background(bg, in: Capsule())
@@ -158,7 +158,7 @@ struct TLTagPill: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .bold))
+            .font(.tl(size: 11.5, weight: .bold))
             .foregroundStyle(Color.tlText2)
             .lineLimit(1)
             .padding(.horizontal, 9).padding(.vertical, 3)
@@ -173,7 +173,7 @@ struct TLGoLabel: View {
     let title: String
     var body: some View {
         Text(title)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.tl(size: 17, weight: .semibold))
             .foregroundStyle(Color.tlOnAccent)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
@@ -188,7 +188,7 @@ struct TLToastView: View {
     var body: some View {
         if let text {
             Text(text)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.tl(size: 14, weight: .semibold))
                 .padding(.horizontal, 18).padding(.vertical, 12)
                 .liquidGlass()
                 .padding(.bottom, 24)
@@ -211,7 +211,7 @@ struct TLSeg<T: Hashable>: View {
                     withAnimation(.snappy(duration: 0.22)) { selection = items[i].0 }
                 } label: {
                     Text(items[i].1)
-                        .font(.system(size: 15, weight: on ? .bold : .semibold))
+                        .font(.tl(size: 15, weight: on ? .bold : .semibold))
                         .foregroundStyle(on ? Color.primary : Color.tlText2)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
@@ -291,7 +291,7 @@ struct TLWordsPage: View {
 
     private func none(_ s: String) -> some View {
         Text(s)
-            .font(.system(size: 15))
+            .font(.tl(size: 15))
             .foregroundStyle(Color.tlText3)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -307,13 +307,13 @@ struct TLWordsPage: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(w.ja)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.tl(size: 18, weight: .semibold))
                         .foregroundStyle(Color.tlAccentDark)
                     if !w.yomi.isEmpty {
-                        Text(w.yomi).font(.system(size: 12.5)).foregroundStyle(Color.tlText3)
+                        Text(w.yomi).font(.tl(size: 12.5)).foregroundStyle(Color.tlText3)
                     }
                     if !w.ko.isEmpty {
-                        Text(w.ko).font(.system(size: 14)).foregroundStyle(Color.tlText2)
+                        Text(w.ko).font(.tl(size: 14)).foregroundStyle(Color.tlText2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -327,7 +327,7 @@ struct TLWordsPage: View {
                 withAnimation(.snappy(duration: 0.22)) { reload() }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.tl(size: 13, weight: .semibold))
                     .foregroundStyle(Color.tlText3)
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
@@ -341,9 +341,9 @@ struct TLWordsPage: View {
     private func wrongRow(_ r: TLWrong) -> some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(r.ko).font(.system(size: 16))
+                Text(r.ko).font(.tl(size: 16))
                 Text(r.mine.isEmpty ? "답을 안 씀" : r.mine)
-                    .font(.system(size: 13.5))
+                    .font(.tl(size: 13.5))
                     .foregroundStyle(Color.tlText3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

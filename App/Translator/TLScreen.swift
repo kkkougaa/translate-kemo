@@ -615,7 +615,7 @@ struct TLCaptionView: View {
                 if let m = message {
                     if !m.text.isEmpty {
                         Text(m.text)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.tl(size: 13, weight: .medium))
                             .foregroundStyle(m.error ? Color(red: 0xE5 / 255, green: 0x50 / 255, blue: 0x3A / 255) : Self.ink.opacity(0.45))
                     }
                 } else {
@@ -664,12 +664,12 @@ struct TLCaptionView: View {
             VStack(alignment: .leading, spacing: 1 + 2 * (spacing - 1)) {
                 if src {
                     Text(l.src.trimmed)
-                        .font(.system(size: 11 * scale, design: design))
+                        .font(.tl(size: 11 * scale, design: design))
                         .foregroundStyle(Self.ink.opacity(0.45))
                         .lineLimit(2)
                 }
                 Text(l.dst.trimmed.isEmpty ? "…" : l.dst.trimmed)
-                    .font(.system(size: 15 * scale, weight: .semibold, design: design))
+                    .font(.tl(size: 15 * scale, weight: .semibold, design: design))
                     .foregroundStyle(l.temp ? Self.ink.opacity(0.45) : Self.ink)
                     .lineSpacing(max(0, 1 + 4 * (spacing - 1)))
             }

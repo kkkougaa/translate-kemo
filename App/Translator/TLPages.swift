@@ -46,14 +46,14 @@ struct TLDrawer: View {
                 HStack(spacing: 12) {
                     TLAvatarView(size: 46)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("반가워요!").font(.system(size: 13)).foregroundStyle(Color.tlText2)
+                        Text("반가워요!").font(.tl(size: 13)).foregroundStyle(Color.tlText2)
                         HStack(spacing: 4) {
                             Text(!store.hasKey ? "API 설정 해주세요" : store.charName.trimmed.isEmpty ? "번역기" : store.charName)
-                                .font(.system(size: 19, weight: .bold))
+                                .font(.tl(size: 19, weight: .bold))
                                 .tracking(-0.5)
                                 .foregroundStyle(.primary)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.tl(size: 14, weight: .semibold))
                                 .foregroundStyle(Color.tlText3)
                         }
                     }
@@ -74,8 +74,8 @@ struct TLDrawer: View {
             Spacer()
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("v" + version).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.tlText3)
-                Text("© 空間").font(.system(size: 12)).foregroundStyle(Color.tlText3)
+                Text("v" + version).font(.tl(size: 12, weight: .medium)).foregroundStyle(Color.tlText3)
+                Text("© 空間").font(.tl(size: 12)).foregroundStyle(Color.tlText3)
             }
         }
         .padding(.horizontal, 20)
@@ -90,7 +90,7 @@ struct TLDrawer: View {
     private func quick(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.tl(size: 15, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
@@ -103,10 +103,10 @@ struct TLDrawer: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .regular))
+                    .font(.tl(size: 18, weight: .regular))
                     .foregroundStyle(Color.tlText2)
                     .frame(width: 26)
-                Text(title).font(.system(size: 17)).foregroundStyle(.primary)
+                Text(title).font(.tl(size: 17)).foregroundStyle(.primary)
                 Spacer()
             }
             .frame(height: 50)
@@ -241,7 +241,7 @@ struct TLHistoryPage: View {
                                 withAnimation(.easeOut(duration: 0.18)) { filter = f }
                             } label: {
                                 Text(f.rawValue)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.tl(size: 14, weight: .semibold))
                                     .foregroundStyle(filter == f ? Color.tlOnAccent : Color.primary)
                                     .padding(.horizontal, 14)
                                     .frame(height: 34)
@@ -299,21 +299,21 @@ struct TLHistoryPage: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 7) {
                     Text("\(h.srcName) → \(h.tgtName)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.tl(size: 12, weight: .semibold))
                         .foregroundStyle(Color.tlAccentDark)
                     Text(stamp(h))
-                        .font(.system(size: 12))
+                        .font(.tl(size: 12))
                         .foregroundStyle(Color.tlText3)
                     Spacer(minLength: 0)
                     if h.pin == true {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 11))
+                            .font(.tl(size: 11))
                             .foregroundStyle(Color.tlAccent)
                             .accessibilityLabel("고정됨")
                     }
                 }
-                Text(h.src).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(3)
-                Text(h.tgt).font(.system(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
+                Text(h.src).font(.tl(size: 15)).foregroundStyle(.primary).lineLimit(3)
+                Text(h.tgt).font(.tl(size: 15)).foregroundStyle(Color.tlText2).lineLimit(3)
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,7 +363,7 @@ struct TLGlossaryPage: View {
                     if list.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "character.book.closed")
-                                .font(.system(size: 32, weight: .light))
+                                .font(.tl(size: 32, weight: .light))
                             Text("아직 등록한 용어가 없어요")
                         }
                         .foregroundStyle(Color.tlText3)
@@ -376,12 +376,12 @@ struct TLGlossaryPage: View {
                             HStack(spacing: 10) {
                                 Text(p.from).foregroundStyle(.primary)
                                 Image(systemName: "arrow.right")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.tl(size: 12, weight: .semibold))
                                     .foregroundStyle(Color.tlText3)
                                 Text(p.to).foregroundStyle(Color.tlAccentDark)
                                 Spacer()
                             }
-                            .font(.system(size: 16))
+                            .font(.tl(size: 16))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -398,7 +398,7 @@ struct TLGlossaryPage: View {
 
             Button { editing = TLEditTarget(index: nil, first: "", second: "") } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.tl(size: 24, weight: .semibold))
                     .foregroundStyle(Color.tlOnAccent)
                     .frame(width: 58, height: 58)
                     .tlAccentGlass()
@@ -488,14 +488,14 @@ struct TLSettingsPage: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.tl(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
                     .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text(title)
                 Spacer()
                 if !trailing.isEmpty {
-                    Text(trailing).font(.system(size: 15)).foregroundStyle(warn ? Color.tlRed : Color.tlText2)
+                    Text(trailing).font(.tl(size: 15)).foregroundStyle(warn ? Color.tlRed : Color.tlText2)
                 }
             }
         }
@@ -513,7 +513,7 @@ struct TLSettingsPage: View {
                     }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(.system(size: 16, design: .monospaced))
+                    .font(.tl(size: 16, design: .monospaced))
                     Button { keyVisible.toggle() } label: {
                         Image(systemName: keyVisible ? "eye.slash" : "eye").foregroundStyle(Color.tlText3)
                     }
@@ -536,7 +536,7 @@ struct TLSettingsPage: View {
                 SecureField("대화 모드·말로 입력", text: $store.sonioxKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(.system(size: 16, design: .monospaced))
+                    .font(.tl(size: 16, design: .monospaced))
                     .onChange(of: store.sonioxKey) { _, _ in sonioxCheck = nil }
                 checkRow("키 확인", busy: checking == "soniox", result: sonioxCheck) {
                     checking = "soniox"
@@ -573,7 +573,7 @@ struct TLSettingsPage: View {
                     Image(systemName: r.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(r.ok ? Color.tlAccent : Color.tlRed)
                     Text(r.message)
-                        .font(.system(size: 13))
+                        .font(.tl(size: 13))
                         .foregroundStyle(r.ok ? Color.tlText2 : Color.tlRed)
                         .multilineTextAlignment(.trailing)
                         .lineLimit(2)
@@ -637,7 +637,7 @@ struct TLSettingsPage: View {
             Section {
                 TextField("〜っす\n〜だぜ → 〜だよ", text: $banned, axis: .vertical)
                     .lineLimit(3...12)
-                    .font(.system(size: 16))
+                    .font(.tl(size: 16))
                     .onChange(of: banned) { _, v in if loaded { store.setBanned(v, lang: tgtLang) } }
             } header: {
                 Text("금지 표현 · " + TLLang.cfg(tgtLang).label)
@@ -714,7 +714,7 @@ struct TLSettingsPage: View {
             }
             .disabled(plamo.importing)
             if let msg = plamo.message {
-                Text(msg).font(.system(size: 14)).foregroundStyle(Color.tlText2)
+                Text(msg).font(.tl(size: 14)).foregroundStyle(Color.tlText2)
             }
             if plamo.installed {
                 Button("모델 지우기", role: .destructive) { plamoConfirmDelete = true }
@@ -813,7 +813,7 @@ struct TLSettingsPage: View {
             Section("캐릭터 프롬프트") {
                 TextField("말투 설명", text: $store.charPrompt, axis: .vertical)
                     .lineLimit(4...14)
-                    .font(.system(size: 15))
+                    .font(.tl(size: 15))
             }
         }
         .tint(.tlAccent)
@@ -844,6 +844,7 @@ struct TLSettingsPage: View {
                 TLSwatchRow(colors: TLPalette.write, selection: $store.writeTint)
                 TLStrengthSlider(value: $store.writeStrength)
             }
+            TLFontSection()
             Section("글래스") {
                 Picker("글래스", selection: $store.glassClear) {
                     Text("맑은").tag(true)
@@ -883,9 +884,9 @@ struct TLTonesPage: View {
                     editing = TLEditTarget(index: i, first: t.name, second: p)
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(t.name).font(.system(size: 16)).foregroundStyle(.primary)
+                        Text(t.name).font(.tl(size: 16)).foregroundStyle(.primary)
                         Text(t.id == "character" ? "캐릭터 프롬프트" : (t.prompt.isEmpty ? "기본 설정" : t.prompt))
-                            .font(.system(size: 12))
+                            .font(.tl(size: 12))
                             .foregroundStyle(Color.tlText3)
                             .lineLimit(1)
                     }
@@ -948,8 +949,8 @@ struct TLChipsPage: View {
                 ForEach(Array(store.chips(outLang).enumerated()), id: \.offset) { i, c in
                     Button { editing = TLEditTarget(index: i, first: c.label, second: c.prompt) } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(c.label).font(.system(size: 16)).foregroundStyle(.primary)
-                            Text(c.prompt).font(.system(size: 12)).foregroundStyle(Color.tlText3).lineLimit(1)
+                            Text(c.label).font(.tl(size: 16)).foregroundStyle(.primary)
+                            Text(c.prompt).font(.tl(size: 12)).foregroundStyle(Color.tlText3).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())

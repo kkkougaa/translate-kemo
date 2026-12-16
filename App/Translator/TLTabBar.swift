@@ -133,10 +133,10 @@ struct TLTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: it.symbol)
-                            .font(.system(size: store.tabLabels ? 18 : 21, weight: .semibold))
+                            .font(.tl(size: store.tabLabels ? 18 : 21, weight: .semibold))
                         if store.tabLabels {
                             Text(it.title)
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.tl(size: 10, weight: .semibold))
                                 .lineLimit(1)
                         }
                     }
@@ -165,14 +165,14 @@ struct TLTabBar: View {
         HStack(spacing: 6) {
             if mode == .write {
                 Image(systemName: "square.and.pencil")
-                    .font(.system(size: 21, weight: .semibold))
+                    .font(.tl(size: 21, weight: .semibold))
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             } else {
                 Text(busy ? "취소" : "번역")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.tl(size: 16, weight: .semibold))
                     .transition(.opacity)
                 Image(systemName: busy ? "xmark" : "play.fill")
-                    .font(.system(size: busy ? 12 : 11, weight: .bold))
+                    .font(.tl(size: busy ? 12 : 11, weight: .bold))
                     .opacity(0.8)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             }

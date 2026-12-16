@@ -87,7 +87,7 @@ struct TLCircleButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size * 0.42, weight: .semibold))
+                .font(.tl(size: size * 0.42, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: size, height: size)
                 .liquidGlass()
@@ -129,7 +129,7 @@ struct TLFillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: active ? .semibold : .medium))
+                .font(.tl(size: 14, weight: active ? .semibold : .medium))
                 .foregroundStyle(active ? Color.tlOnAccent : Color.primary)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
@@ -247,7 +247,7 @@ struct TLStrengthSlider: View {
             Slider(value: $value, in: 0.1...1, step: 0.1)
             Image(systemName: "circle.fill").foregroundStyle(Color.tlText2)
             Text("\(Int((value * 100).rounded()))%")
-                .font(.system(size: 14))
+                .font(.tl(size: 14))
                 .monospacedDigit()
                 .foregroundStyle(Color.tlText2)
                 .frame(width: 44, alignment: .trailing)

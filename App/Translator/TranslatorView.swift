@@ -186,7 +186,7 @@ struct TranslatorView: View {
 
                 if let t = m.toast {
                     Text(t)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.tl(size: 14, weight: .semibold))
                         .padding(.horizontal, 18).padding(.vertical, 12)
                         .liquidGlass()
                         .padding(.bottom, 24)
@@ -235,7 +235,7 @@ struct TranslatorView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             Text("번역기")
-                .font(.system(size: 22, weight: .bold))
+                .font(.tl(size: 22, weight: .bold))
                 .tracking(-0.7)
                 .padding(.leading, 2)
             engineMenu
@@ -257,7 +257,7 @@ struct TranslatorView: View {
             HStack(spacing: 5) {
                 TLEngineBadge(engine: store.engine)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.tl(size: 9, weight: .bold))
                     .foregroundStyle(Color.tlText3)
             }
             .padding(.horizontal, 10)
@@ -298,7 +298,7 @@ struct TranslatorView: View {
                 withAnimation(.spring(duration: 0.32, bounce: 0.15)) { m.swap() }
             } label: {
                 Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.tl(size: 15, weight: .semibold))
                     .foregroundStyle(Color.tlAccent)
                     .frame(width: 40, height: 40)
                     .background(Color.tlAccent.opacity(0.12), in: Circle())
@@ -343,12 +343,12 @@ struct TranslatorView: View {
     private func langLabel(_ text: String, chevron: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(text)
-                .font(.system(size: 16, weight: .bold))
+                .font(.tl(size: 16, weight: .bold))
                 .tracking(-0.3)
                 .foregroundStyle(Color.primary)
             if chevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.tl(size: 10, weight: .bold))
                     .foregroundStyle(Color.tlText3)
             }
         }
@@ -370,7 +370,7 @@ struct TranslatorView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Button { m.removeAttachment() } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.tl(size: 11, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
                             .background(Color.black.opacity(0.5), in: Circle())
@@ -384,7 +384,7 @@ struct TranslatorView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
             TextField(m.placeholder, text: $m.input, axis: .vertical)
-                .font(.system(size: 17))
+                .font(.tl(size: 17))
                 .lineSpacing(3)
                 .lineLimit(4...14)
                 .focused($focus, equals: .input)
@@ -404,7 +404,7 @@ struct TranslatorView: View {
                     Button { focus = nil; showPhotos = true } label: { Label("앨범에서 선택", systemImage: "photo.on.rectangle") }
                 } label: {
                     Image(systemName: "camera")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.tl(size: 16, weight: .medium))
                         .foregroundStyle(m.attached != nil ? Color.tlAccent : Color.tlText2)
                         .frame(minWidth: 36, minHeight: 36)
                         .contentShape(Rectangle())
@@ -424,7 +424,7 @@ struct TranslatorView: View {
                         }
                     } label: {
                         Image(systemName: on ? "mic.fill" : "mic")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.tl(size: 16, weight: .medium))
                             .foregroundStyle(on ? Color.tlAccent : Color.tlText2)
                             .frame(minWidth: 36, minHeight: 36)
                             .contentShape(Rectangle())
@@ -436,7 +436,7 @@ struct TranslatorView: View {
                 }
                 Spacer()
                 Text("\(m.input.count) / 2000")
-                    .font(.system(size: 12.5))
+                    .font(.tl(size: 12.5))
                     .monospacedDigit()
                     .foregroundStyle(Color.tlText3)
                     .padding(.trailing, 6)
@@ -448,7 +448,7 @@ struct TranslatorView: View {
                 if let side = m.sideAction {
                     Button { m.runSideAction() } label: {
                         Text(side == .image ? "이미지" : "문법")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.tl(size: 14, weight: .medium))
                             .foregroundStyle(Color.tlText2)
                             .padding(.horizontal, 14)
                             .frame(height: 36)
@@ -469,7 +469,7 @@ struct TranslatorView: View {
     private func toolButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .font(.tl(size: 16, weight: .medium))
                 .foregroundStyle(Color.tlText2)
                 .frame(minWidth: 36, minHeight: 36)
                 .contentShape(Rectangle())
@@ -487,10 +487,10 @@ struct TranslatorView: View {
                     Text("취소")
                 } else {
                     Text("번역")
-                    Image(systemName: "play.fill").font(.system(size: 11)).opacity(0.7)
+                    Image(systemName: "play.fill").font(.tl(size: 11)).opacity(0.7)
                 }
             }
-            .font(.system(size: 17, weight: .semibold))
+            .font(.tl(size: 17, weight: .semibold))
             .foregroundStyle(store.buttonTint.isEmpty && store.buttonStrength >= 1 ? Color.tlOnAccent
                              : TLPalette.ink(on: store.buttonTint, strength: store.buttonStrength, dark: colorScheme == .dark))
             .frame(maxWidth: .infinity)
@@ -513,18 +513,18 @@ struct TranslatorView: View {
                 withAnimation(.snappy(duration: 0.28)) { optOpen.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Text("번역 옵션").font(.system(size: 16)).foregroundStyle(.primary)
+                    Text("번역 옵션").font(.tl(size: 16)).foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     if m.toKO {
-                        Text("역방향 번역 시 비활성").font(.system(size: 13)).foregroundStyle(Color.tlText3)
+                        Text("역방향 번역 시 비활성").font(.tl(size: 13)).foregroundStyle(Color.tlText3)
                     } else {
                         Text(m.optionsSummary)
-                            .font(.system(size: 15))
+                            .font(.tl(size: 15))
                             .foregroundStyle(Color.tlText2)
                             .lineLimit(1)
                     }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.tl(size: 12, weight: .bold))
                         .foregroundStyle(Color.tlText3)
                         .rotationEffect(.degrees(optOpen && !m.toKO ? 180 : 0))
                 }
@@ -560,7 +560,7 @@ struct TranslatorView: View {
                     if m.extraOn { focus = .extra }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.tl(size: 14, weight: .bold))
                         .foregroundStyle(m.extraOn ? Color.tlOnAccent : Color.tlText2)
                         .padding(.horizontal, 12)
                         .frame(height: 34)
@@ -598,12 +598,12 @@ struct TranslatorView: View {
     }
 
     private func optLabel(_ s: String) -> some View {
-        Text(s).font(.system(size: 13)).foregroundStyle(Color.tlText2).padding(.bottom, 9)
+        Text(s).font(.tl(size: 13)).foregroundStyle(Color.tlText2).padding(.bottom, 9)
     }
 
     private func fieldBox(_ placeholder: String, text: Binding<String>, field: Field) -> some View {
         TextField(placeholder, text: text, axis: .vertical)
-            .font(.system(size: 16))
+            .font(.tl(size: 16))
             .lineLimit(2...8)
             .focused($focus, equals: field)
             .padding(.horizontal, 14).padding(.vertical, 12)
@@ -624,7 +624,7 @@ struct TranslatorView: View {
                     Text(t.name)
                 }
             }
-            .font(.system(size: 14, weight: on ? .semibold : .regular))
+            .font(.tl(size: 14, weight: on ? .semibold : .regular))
             .foregroundStyle(on ? Color.tlOnAccent : Color.primary)
             .padding(.horizontal, t.id == "character" ? 8 : 13)
             .frame(height: 34)
@@ -641,8 +641,8 @@ struct TranslatorView: View {
             Divider().padding(.top, 14)
             Toggle(isOn: isOn) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.system(size: 16))
-                    Text(desc).font(.system(size: 12.5)).foregroundStyle(Color.tlText3)
+                    Text(name).font(.tl(size: 16))
+                    Text(desc).font(.tl(size: 12.5)).foregroundStyle(Color.tlText3)
                 }
             }
             .tint(.tlAccent)
@@ -657,7 +657,7 @@ struct TranslatorView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(m.resultLabel)
-                    .font(.system(size: 13))
+                    .font(.tl(size: 13))
                     .foregroundStyle(Color.tlText2)
                 Spacer()
                 if !m.result.isEmpty && !m.busy {
@@ -671,7 +671,7 @@ struct TranslatorView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
                     viewOpt(active: false, label: "크게 보기") {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.tl(size: 12, weight: .semibold))
                     } action: { showBig = true }
                 }
             }
@@ -705,7 +705,7 @@ struct TranslatorView: View {
                 .padding(.bottom, 12)
             } else if m.error.isEmpty {
                 Text("번역 결과가 여기에 표시됩니다.")
-                    .font(.system(size: 15))
+                    .font(.tl(size: 15))
                     .foregroundStyle(Color.tlText3)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
@@ -714,7 +714,7 @@ struct TranslatorView: View {
 
             if !m.error.isEmpty {
                 Text(m.error)
-                    .font(.system(size: 13.5))
+                    .font(.tl(size: 13.5))
                     .foregroundStyle(Color.tlRed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -728,8 +728,8 @@ struct TranslatorView: View {
 
             if !m.comment.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("번역 코멘트").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.tlAccentDark)
-                    Text(m.comment).font(.system(size: 13)).lineSpacing(3).textSelection(.enabled)
+                    Text("번역 코멘트").font(.tl(size: 12, weight: .semibold)).foregroundStyle(Color.tlAccentDark)
+                    Text(m.comment).font(.tl(size: 13)).lineSpacing(3).textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 13).padding(.vertical, 10)
@@ -740,9 +740,9 @@ struct TranslatorView: View {
 
             if m.pronOpen, let pron = m.pronText {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("독음").font(.system(size: 12)).foregroundStyle(Color.tlText2)
+                    Text("독음").font(.tl(size: 12)).foregroundStyle(Color.tlText2)
                     Text(pron)
-                        .font(.system(size: 14))
+                        .font(.tl(size: 14))
                         .foregroundStyle(Color.tlText2)
                         .lineSpacing(5)
                         .textSelection(.enabled)
@@ -768,15 +768,15 @@ struct TranslatorView: View {
     private func checkBox(_ c: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("문법 체크").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.tlAccentDark)
+                Text("문법 체크").font(.tl(size: 12, weight: .semibold)).foregroundStyle(Color.tlAccentDark)
                 Spacer()
                 Button { withAnimation(.snappy(duration: 0.2)) { m.checkText = nil } } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.tlText3)
+                    Image(systemName: "xmark").font(.tl(size: 11, weight: .bold)).foregroundStyle(Color.tlText3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("닫기")
             }
-            Text(c).font(.system(size: 13.5)).lineSpacing(3).textSelection(.enabled)
+            Text(c).font(.tl(size: 13.5)).lineSpacing(3).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if m.checkFix != nil {
                 TLFillButton(title: "수정 표현 넣기", active: true) { m.applyCheckFix() }
@@ -793,7 +793,7 @@ struct TranslatorView: View {
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             content()
-                .font(.system(size: 13, weight: .medium))
+                .font(.tl(size: 13, weight: .medium))
                 .foregroundStyle(active ? Color.tlOnAccent : Color.tlText2)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 34, minHeight: 28)
@@ -810,7 +810,7 @@ struct TranslatorView: View {
             HStack(spacing: 10) {
                 Button { m.toggleMakeImage() } label: {
                     Text(m.makingImage ? "만드는 중… 탭하면 취소" : (m.madeImage == nil ? "이미지로 만들기" : "다시 만들기"))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.tl(size: 14, weight: .semibold))
                         .foregroundStyle(m.makingImage ? Color.tlText2 : Color.tlOnAccent)
                         .padding(.horizontal, 14)
                         .frame(height: 34)
@@ -819,7 +819,7 @@ struct TranslatorView: View {
                 }
                 .buttonStyle(.plain)
                 .tapHaptic()
-                Text("탭하면 원문").font(.system(size: 12)).foregroundStyle(Color.tlText3)
+                Text("탭하면 원문").font(.tl(size: 12)).foregroundStyle(Color.tlText3)
             }
             if let made = m.madeImage {
                 Image(uiImage: made)
@@ -831,7 +831,7 @@ struct TranslatorView: View {
                     TLFillButton(title: "이미지 저장") { m.saveMadeImage() }
                     ShareLink(item: Image(uiImage: made), preview: SharePreview("번역된 이미지", image: Image(uiImage: made))) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.tl(size: 14, weight: .medium))
                             .foregroundStyle(Color.primary)
                             .frame(width: 34, height: 34)
                             .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -855,17 +855,17 @@ struct TranslatorView: View {
 
             if m.btOpen, let bt = m.btText {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("한국어로 다시 읽기").font(.system(size: 12)).foregroundStyle(Color.tlText3)
+                    Text("한국어로 다시 읽기").font(.tl(size: 12)).foregroundStyle(Color.tlText3)
                     Text(highlighted(bt, m.btMarks))
-                        .font(.system(size: 14))
+                        .font(.tl(size: 14))
                         .foregroundStyle(Color.tlText2)
                         .lineSpacing(4)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !m.btWarn.isEmpty {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle").font(.system(size: 13, weight: .semibold))
-                            Text(m.btWarn).font(.system(size: 12.5)).lineSpacing(3)
+                            Image(systemName: "exclamationmark.triangle").font(.tl(size: 13, weight: .semibold))
+                            Text(m.btWarn).font(.tl(size: 12.5)).lineSpacing(3)
                         }
                         .foregroundStyle(Color.tlWarn)
                     }
@@ -902,7 +902,7 @@ struct TranslatorView: View {
                 if m.usedPriority { pill("우선 처리") }
                 if !m.btWarn.isEmpty {
                     Text("확인 권장")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.tl(size: 12, weight: .semibold))
                         .foregroundStyle(Color.tlWarn)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
@@ -916,7 +916,7 @@ struct TranslatorView: View {
 
     private func pill(_ s: String) -> some View {
         Text(s)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.tl(size: 12, weight: .semibold))
             .tracking(-0.1)
             .foregroundStyle(Color.tlText2)
             .padding(.horizontal, 10)
@@ -973,10 +973,10 @@ struct TranslatorView: View {
                           _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
+                if let icon { Image(systemName: icon).font(.tl(size: 12, weight: .semibold)) }
                 Text(title)
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.tl(size: 13, weight: .semibold))
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(main ? Color.tlAccentDark : Color.primary)
@@ -994,7 +994,7 @@ struct TranslatorView: View {
     private var feedbackCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("번역 피드백")
-                .font(.system(size: 13))
+                .font(.tl(size: 13))
                 .foregroundStyle(Color.tlText2)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -1018,7 +1018,7 @@ struct TranslatorView: View {
                 ForEach(store.chips(m.outLang)) { c in
                     Button { m.sendFeedback(c.prompt) } label: {
                         Text(c.label)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.tl(size: 13, weight: .medium))
                             .foregroundStyle(Color.primary)
                             .padding(.horizontal, 12)
                             .frame(height: 30)
@@ -1034,7 +1034,7 @@ struct TranslatorView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("", text: $fbText, axis: .vertical)
-                    .font(.system(size: 16))
+                    .font(.tl(size: 16))
                     .lineLimit(1...5)
                     .focused($focus, equals: .feedback)
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -1045,7 +1045,7 @@ struct TranslatorView: View {
                     m.sendFeedback(t)
                 } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.tl(size: 16, weight: .bold))
                         .foregroundStyle(Color.tlOnAccent)
                         .frame(width: 36, height: 36)
                         .tlAccentGlass()
@@ -1066,10 +1066,10 @@ struct TranslatorView: View {
     private func fbRow(_ msg: FbMsg) -> some View {
         let user = msg.role == "user"
         return (Text(user ? "나  " : "AI  ")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.tl(size: 12, weight: .medium))
                     .foregroundColor(user ? Color.tlText3 : Color.tlAccent)
                 + Text(msg.text)
-                    .font(.system(size: 14))
+                    .font(.tl(size: 14))
                     .foregroundColor(user ? Color.tlText2 : Color.primary))
             .lineSpacing(2)
             .textSelection(.enabled)
@@ -1106,7 +1106,7 @@ struct TLActIconStyle: ViewModifier {
     var on = false
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 16, weight: .medium))
+            .font(.tl(size: 16, weight: .medium))
             .foregroundStyle(on ? Color.tlAccent : Color.tlText2)
             .frame(width: 40, height: 40)
             .background(on ? Color.tlAccent.opacity(0.12) : Color.clear, in: Circle())

@@ -15,13 +15,13 @@ struct TLScreenPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 langBar
                 heroCard
-                Text("자막 창").font(.system(size: 13)).foregroundStyle(Color.tlText2).padding(.horizontal, 4)
+                Text("자막 창").font(.tl(size: 13)).foregroundStyle(Color.tlText2).padding(.horizontal, 4)
                 optionsCard
                 if !m.lines.isEmpty {
                     HStack {
-                        Text("받아 적은 말").font(.system(size: 13)).foregroundStyle(Color.tlText2)
+                        Text("받아 적은 말").font(.tl(size: 13)).foregroundStyle(Color.tlText2)
                         Spacer()
-                        Button("복사") { copyLog() }.font(.system(size: 13, weight: .medium))
+                        Button("복사") { copyLog() }.font(.tl(size: 13, weight: .medium))
                     }
                     .padding(.horizontal, 4)
                     logCard
@@ -57,8 +57,8 @@ struct TLScreenPage: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Text(m.langName).font(.system(size: 16, weight: .semibold)).foregroundStyle(.primary)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.tlText3)
+                    Text(m.langName).font(.tl(size: 16, weight: .semibold)).foregroundStyle(.primary)
+                    Image(systemName: "chevron.down").font(.tl(size: 10, weight: .bold)).foregroundStyle(Color.tlText3)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.tlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -66,11 +66,11 @@ struct TLScreenPage: View {
             }
             .buttonStyle(.plain)
             Image(systemName: "arrow.right")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.tl(size: 13, weight: .semibold))
                 .foregroundStyle(Color.tlText3)
                 .frame(width: 30)
             Text("한국어")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.tl(size: 16, weight: .semibold))
                 .foregroundStyle(Color.tlText2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -100,13 +100,13 @@ struct TLScreenPage: View {
             VStack(spacing: 2) {
                 let st = stateText
                 Text(st.0)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.tl(size: 15, weight: .semibold))
                     .foregroundStyle(st.1 ? Color.tlRed : Color.primary)
                     .multilineTextAlignment(.center)
                 if let at = m.startedAt {
                     TimelineView(.periodic(from: at, by: 1)) { ctx in
                         Text(elapsed(from: at, to: ctx.date))
-                            .font(.system(size: 12.5))
+                            .font(.tl(size: 12.5))
                             .monospacedDigit()
                             .foregroundStyle(Color.tlText2)
                     }
@@ -115,7 +115,7 @@ struct TLScreenPage: View {
 
             Button { m.togglePiP() } label: {
                 Label(pip.active ? "자막 창 닫기" : "자막 창 띄우기", systemImage: pip.active ? "pip.exit" : "pip.enter")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.tl(size: 16, weight: .semibold))
                     .foregroundStyle(pip.active ? Color.primary : Color.tlOnAccent)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
@@ -174,14 +174,14 @@ struct TLScreenPage: View {
     private var optionsCard: some View {
         VStack(spacing: 0) {
             Toggle("원문 같이 보기", isOn: $m.showSrc)
-                .font(.system(size: 16))
+                .font(.tl(size: 16))
                 .tint(.tlAccent)
                 .changeHaptic(m.showSrc)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 48)
             Divider().padding(.leading, 16)
             HStack {
-                Text("모양").font(.system(size: 16))
+                Text("모양").font(.tl(size: 16))
                 Spacer()
                 Picker("모양", selection: $m.wide) {
                     Text("기본").tag(false)
@@ -194,7 +194,7 @@ struct TLScreenPage: View {
             .frame(minHeight: 48)
             Divider().padding(.leading, 16)
             HStack {
-                Text("글꼴").font(.system(size: 16))
+                Text("글꼴").font(.tl(size: 16))
                 Spacer()
                 Picker("글꼴", selection: $m.captionFont) {
                     Text("기본").tag("default")
@@ -208,7 +208,7 @@ struct TLScreenPage: View {
             .frame(minHeight: 48)
             Divider().padding(.leading, 16)
             HStack {
-                Text("띠 색").font(.system(size: 16))
+                Text("띠 색").font(.tl(size: 16))
                 Spacer()
                 HStack(spacing: 9) {
                     ForEach(TLCaptionView.barChoices, id: \.id) { c in
@@ -226,7 +226,7 @@ struct TLScreenPage: View {
             .frame(minHeight: 48)
             Divider().padding(.leading, 16)
             HStack {
-                Text("줄 간격").font(.system(size: 16))
+                Text("줄 간격").font(.tl(size: 16))
                 Spacer()
                 Picker("줄 간격", selection: $m.captionSpacing) {
                     Text("좁게").tag(0.75)
@@ -240,7 +240,7 @@ struct TLScreenPage: View {
             .frame(minHeight: 48)
             Divider().padding(.leading, 16)
             HStack {
-                Text("글자 크기").font(.system(size: 16))
+                Text("글자 크기").font(.tl(size: 16))
                 Spacer()
                 Picker("글자 크기", selection: $m.fontScale) {
                     ForEach(Self.sizes, id: \.self) { Text(Self.sizeLabel($0)).tag($0) }
@@ -263,9 +263,9 @@ struct TLScreenPage: View {
                     Circle().fill(TLSpeaker.color(l.who)).frame(width: 7, height: 7).padding(.top, l.src.isEmpty ? 6 : 5)
                     VStack(alignment: .leading, spacing: 1) {
                         if !l.src.isEmpty {
-                            Text(l.src).font(.system(size: 12)).foregroundStyle(Color.tlText3)
+                            Text(l.src).font(.tl(size: 12)).foregroundStyle(Color.tlText3)
                         }
-                        Text(l.dst.isEmpty ? "…" : l.dst).font(.system(size: 14))
+                        Text(l.dst.isEmpty ? "…" : l.dst).font(.tl(size: 14))
                     }
                 }
                 .textSelection(.enabled)

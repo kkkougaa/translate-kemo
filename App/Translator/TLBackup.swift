@@ -153,7 +153,7 @@ struct TLBackupSection: View {
                 importing = true
             }
             if !note.isEmpty {
-                Text(note).font(.system(size: 13)).foregroundStyle(Color.tlText2)
+                Text(note).font(.tl(size: 13)).foregroundStyle(Color.tlText2)
             }
         }
         .fileExporter(isPresented: $exporting, document: doc, contentType: .json,
