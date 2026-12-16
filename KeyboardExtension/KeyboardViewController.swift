@@ -380,7 +380,9 @@ final class KeyboardViewController: UIInputViewController {
             applyAppearance()
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
             // 눈에 안 보일 만큼만 칠해 두면 틈의 터치도 KeyStack.hitTest 로 와서 가까운 키로 간다.
-            view.backgroundColor = colors.background ?? UIColor(white: 0, alpha: 0.002)
+            // 기본 테마: 바탕을 칠하지 않으면 iOS 26 유리판이 비쳐서 앱마다 색이 달라졌다 (어두운 키 + 밝은 바탕)
+            let solid = Self.preferences?.solidBackground != false
+            view.backgroundColor = colors.background ?? (solid ? Self.solidBackground : UIColor(white: 0, alpha: 0.002))
             buildKeys()
         }
     }
@@ -403,8 +405,16 @@ final class KeyboardViewController: UIInputViewController {
     /// 밝게/어둡게: 테마가 정해 두면 그대로, 아니면 앱이 어두운 키보드를 원할 때 (비밀번호 칸, 어두운 화면)
     private func applyAppearance() {
         if let theme { view.overrideUserInterfaceStyle = theme.dark ? .dark : .light; return }
+        // iOS 26 은 앱이 어두운 키보드를 달라고 해도 유리판은 밝게 그려서, 그걸 따르면 밝은 바탕에 어두운 키가 됐다.
+        // 26 부터는 폰의 밝게/어둡게 설정만 따른다.
+        if #available(iOS 26, *) { view.overrideUserInterfaceStyle = .unspecified; return }
         view.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
     }
+
+    /// 기본 테마의 고정 바탕 (아이폰 키보드 유리판의 밝은/어두운 색과 비슷하게)
+    static let solidBackground = UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.17, green: 0.17, blue: 0.18, alpha: 1)
+        : UIColor(red: 0.886, green: 0.89, blue: 0.91, alpha: 1) }
 
     private static func functionTitle(_ title: String, size: CGFloat = 16) -> AttributedString {
         AttributedString(title, attributes: .init([.font: font(size)]))
@@ -474,7 +484,7 @@ final class KeyboardViewController: UIInputViewController {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
             (p.periodKey, p.spellFix, p.clipboardChip, p.autocorrect) = (n.periodKey, n.spellFix, n.clipboardChip, n.autocorrect)
-            (p.aiButton, p.clipHistory, p.panelAbove) = (n.aiButton, n.clipHistory, n.panelAbove)
+            (p.aiButton, p.clipHistory, p.panelAbove, p.solidBackground) = (n.aiButton, n.clipHistory, n.panelAbove, n.solidBackground)
             Self.preferences = p
         }
         sound = KeyFeedback.sound
