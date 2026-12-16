@@ -276,6 +276,7 @@ final class KeyboardViewController: UIInputViewController {
         updateReturnKey()
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
+        Self.haptic.set(strength: KeyFeedback.hapticStrength)
         if !counted { counted = true; Self.alive += 1 }
         TraceLog.write("APPEAR \(TraceLog.footprint) alive=\(Self.alive) \(current.order.map(\.rawValue)) host=\(textDocumentProxy.documentContextBeforeInput ?? "nil")")
         // A word left composing when the last host went away without our disappear (the app was
@@ -351,6 +352,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
+        Self.haptic.set(strength: KeyFeedback.hapticStrength)
         session.commit(client: client)
         dropKeys()
         buildIfNeeded()
@@ -584,7 +586,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Full Access. Both can be turned off in the app.
     // ponytail: .medium at full intensity — testers found .light/0.7 weaker than other keyboards;
     // dial the style/intensity here if it's now too strong.
-    private static let haptic = UIImpactFeedbackGenerator(style: .medium)
+    private static let haptic = KeyHaptics()
     private var sound = true, haptics = true
 
     private func feedback(_ title: String) {
@@ -594,9 +596,16 @@ final class KeyboardViewController: UIInputViewController {
             Task.detached { AudioServicesPlaySystemSound(id) }
         }
         if haptics, hasFullAccess {
-            Self.haptic.impactOccurred(intensity: 1.0)
-            Self.haptic.prepare() // ready for the next key: an unprepared tap comes late
+            let kind: KeyHaptics.Kind = title == "번역" ? .accent
+                : title.count == 1 && title != "⇧" && title != "⌫" ? .letter : .function
+            Self.haptic.play(kind)
         }
+    }
+
+    /// ⌫ 길게 누를 때 반복: 소리는 그대로, 진동은 가볍게
+    private func repeatFeedback() {
+        if sound { Task.detached { AudioServicesPlaySystemSound(1155) } }
+        if haptics, hasFullAccess { Self.haptic.play(.repeatDelete) }
     }
 
     /// Delete repeats while held: after 0.4s, every 0.1s (azooKey's timing).
@@ -625,7 +634,7 @@ final class KeyboardViewController: UIInputViewController {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 while !Task.isCancelled {
                     guard self != nil else { return }
-                    self?.feedback("⌫")
+                    self?.repeatFeedback()
                     self?.lastInput = nil
                     self?.tap("⌫")
                     try? await Task.sleep(nanoseconds: 100_000_000)

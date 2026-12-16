@@ -106,4 +106,7 @@ enum KeyFeedback {
     static let soundKey = "keySound", hapticsKey = "keyHaptics"
     static var sound: Bool { LanguagePreferences.defaults?.object(forKey: soundKey) as? Bool ?? true }
     static var haptics: Bool { LanguagePreferences.defaults?.object(forKey: hapticsKey) as? Bool ?? true }
+    static let hapticStrengthKey = "kbHapticStrength"
+    /// 햅틱 세기 배수 (0.5 ~ 1.5, 기본 1)
+    static var hapticStrength: Double { LanguagePreferences.defaults?.object(forKey: hapticStrengthKey) as? Double ?? 1 }
 }

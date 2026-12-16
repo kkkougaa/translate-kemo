@@ -11,6 +11,7 @@ struct TLKeyboardPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(KeyFeedback.soundKey, store: LanguagePreferences.defaults) private var sound = true
     @AppStorage(KeyFeedback.hapticsKey, store: LanguagePreferences.defaults) private var haptics = true
+    @AppStorage(KeyFeedback.hapticStrengthKey, store: LanguagePreferences.defaults) private var hapticStrength = 1.0
 
     var body: some View {
         Form {
@@ -111,6 +112,15 @@ struct TLKeyboardPage: View {
             Section {
                 Toggle("키 소리", isOn: $sound)
                 Toggle("햅틱", isOn: $haptics)
+                if haptics {
+                    HStack {
+                        Text("세기")
+                        Slider(value: $hapticStrength, in: 0.5...1.5, step: 0.1) { editing in
+                            if !editing { KeyboardLive.bump() }
+                        }
+                        Text(String(format: "%.1f", hapticStrength)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
             } header: {
                 Text("키 피드백")
             } footer: {
