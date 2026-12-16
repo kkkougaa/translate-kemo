@@ -418,7 +418,7 @@ struct TLSlipLogView: View {
                     Text("아직 기록이 없어요. 며칠 써도 비어 있으면 키보드의 전체 접근 허용을 껐다가 다시 켜 보세요.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(text.split(separator: "\n").suffix(300).joined(separator: "\n"))
+                    Text(text.split(separator: "\n").suffix(300).reversed().joined(separator: "\n")) // 위가 최신
                         .font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
