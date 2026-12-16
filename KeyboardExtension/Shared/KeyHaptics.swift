@@ -42,6 +42,7 @@ final class KeyHaptics {
     }
 
     private var engine: CHHapticEngine?
+    private var running = false
     private var players: [Kind: CHHapticPatternPlayer] = [:]
     private var impact: UIImpactFeedbackGenerator?
     private var selection: UISelectionFeedbackGenerator?
@@ -59,9 +60,17 @@ final class KeyHaptics {
             guard CHHapticEngine.capabilitiesForHardware().supportsHaptics, let e = try? CHHapticEngine() else {
                 impact = UIImpactFeedbackGenerator(style: .rigid); return
             }
-            e.isAutoShutdownEnabled = true
+            // 연타 중 진동이 빠지지 않게: 키보드가 떠 있는 동안은 엔진을 끄지 않는다 (자동 꺼짐이면
+            // 쉬었다 친 첫 키의 진동이 엔진 켜는 사이 사라졌다). 멈췄으면 다음 재생 전에 다시 켠다.
+            e.isAutoShutdownEnabled = false
             e.playsHapticsOnly = true
-            e.resetHandler = { [weak self] in try? self?.engine?.start(); self?.players = [:] }
+            e.stoppedHandler = { [weak self] _ in DispatchQueue.main.async { self?.running = false } }
+            e.resetHandler = { [weak self] in
+                DispatchQueue.main.async {
+                    self?.players = [:]
+                    self?.running = (try? self?.engine?.start()) != nil
+                }
+            }
             engine = e
         case .rigid: impact = UIImpactFeedbackGenerator(style: .rigid)
         case .light: impact = UIImpactFeedbackGenerator(style: .light)
@@ -72,6 +81,12 @@ final class KeyHaptics {
         }
     }
 
+    /// 키보드가 내려갈 때: 엔진을 쉬게 한다 (배터리)
+    func stop() {
+        engine?.stop(completionHandler: nil)
+        running = false
+    }
+
     /// 세기 배수 (0.5 ~ 1.5).
     func set(strength: Double) {
         let s = Float(min(max(strength, 0.5), 1.5))
@@ -79,19 +94,26 @@ final class KeyHaptics {
     }
 
     func prepare() {
-        try? engine?.start()
+        if let engine, !running { running = (try? engine.start()) != nil }
+        if let engine { for kind in [Kind.letter, .function] where players[kind] == nil { players[kind] = try? engine.makePlayer(with: pattern(kind)) } }
         impact?.prepare()
         selection?.prepare()
     }
 
     func play(_ kind: Kind) {
         if let engine {
+            if !running { running = (try? engine.start()) != nil }
             do {
                 if players[kind] == nil { players[kind] = try engine.makePlayer(with: pattern(kind)) }
                 try players[kind]?.start(atTime: CHHapticTimeImmediate)
             } catch {
+                // 엔진이 몰래 멈췄으면 켜고 이번 진동도 한 번 더 (빠지지 않게)
                 players[kind] = nil
-                try? engine.start()
+                running = (try? engine.start()) != nil
+                if running, let player = try? engine.makePlayer(with: pattern(kind)) {
+                    players[kind] = player
+                    try? player.start(atTime: CHHapticTimeImmediate)
+                }
             }
         } else if let impact {
             let base: Float = kind == .repeatDelete ? 0.55 : kind == .accent ? 1 : kind == .function ? 0.9 : 0.8

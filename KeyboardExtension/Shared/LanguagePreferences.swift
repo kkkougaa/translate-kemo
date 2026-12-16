@@ -119,5 +119,8 @@ enum KeyFeedback {
     static var hapticStrength: Double { LanguagePreferences.defaults?.object(forKey: hapticStrengthKey) as? Double ?? 1 }
     /// 키 왼쪽 위 영문 글자: 0 흐리게(예전), 1 진하게(기본), 2 진하게 + 굵게
     static let hintStyleKey = "kbHintStyle"
+    /// 가장자리 터치 보정 세기: 0 약하게, 1 보통(기본), 2 강하게
+    static let correctionKey = "kbCorrection"
+    static var correction: Int { LanguagePreferences.defaults?.object(forKey: correctionKey) as? Int ?? 1 }
     static var hintStyle: Int { LanguagePreferences.defaults?.object(forKey: hintStyleKey) as? Int ?? 1 }
 }

@@ -14,6 +14,7 @@ struct TLKeyboardPage: View {
     @AppStorage(KeyFeedback.hapticStrengthKey, store: LanguagePreferences.defaults) private var hapticStrength = 1.0
     @AppStorage(KeyHaptics.styleKey, store: LanguagePreferences.defaults) private var hapticStyle = KeyHaptics.Style.tap.rawValue
     @AppStorage(KeyFeedback.hintStyleKey, store: LanguagePreferences.defaults) private var hintStyle = 1
+    @AppStorage(KeyFeedback.correctionKey, store: LanguagePreferences.defaults) private var correction = 1
     @State private var hapticPreview = KeyHaptics()
 
     var body: some View {
@@ -96,11 +97,21 @@ struct TLKeyboardPage: View {
                 Toggle("자동 고침", isOn: $preferences.autocorrect)
                 Toggle("자주 틀리는 맞춤법 고치기", isOn: $preferences.spellFix)
                 Toggle("가장자리 터치 보정", isOn: $preferences.touchCorrection)
+                if preferences.touchCorrection {
+                    Picker("보정 세기", selection: $correction) {
+                        Text("약하게").tag(0)
+                        Text("보통").tag(1)
+                        Text("강하게").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: correction) { _ in KeyboardLive.bump() }
+                }
                 Toggle("다음 단어 예측 (일본어)", isOn: $preferences.nextWords)
             } header: {
                 Text("추천과 교정")
             } footer: {
-                Text("맞춤법 고치기: 몇일 → 며칠, 할께 → 할게, 됬다 → 됐다, 어떻해 → 어떡해 처럼 소리 나는 대로 쓴 말을 스페이스에서 고쳐요. 바로 ⌫ 를 누르면 되돌리고, 그 단어는 다음부터 안 고쳐요.")
+                Text("가장자리 터치 보정: 키 가장자리를 눌렀을 때 옆 키로 쳐야 말이 되면 옆 키로 바꿔요. 오타가 많으면 강하게, 엉뚱하게 바뀌면 약하게.\n"
+                     + "맞춤법 고치기: 몇일 → 며칠, 할께 → 할게, 됬다 → 됐다, 어떻해 → 어떡해 처럼 소리 나는 대로 쓴 말을 스페이스에서 고쳐요. 바로 ⌫ 를 누르면 되돌리고, 그 단어는 다음부터 안 고쳐요.")
             }
 
             Section {

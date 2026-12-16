@@ -401,6 +401,7 @@ final class KeyboardViewController: UIInputViewController {
             Self.textColor = theme.map { KeyTheme.color($0.text) } ?? .label
             // 영문 글자: 흐리게 / 진하게 / 진하게 + 굵게 (설정)
             Self.hintStyle = KeyFeedback.hintStyle
+            Self.loadCorrection()
             Self.iconColor = theme == nil
                 ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.80, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
                 : Self.textColor.withAlphaComponent(0.75)
@@ -611,6 +612,7 @@ final class KeyboardViewController: UIInputViewController {
         forgetTouches()
         converter?.save()
         refreshCandidates()
+        Self.haptic.stop()
         TraceLog.write("DISAPPEAR \(TraceLog.footprint)")
         super.viewWillDisappear(animated)
     }
@@ -651,7 +653,8 @@ final class KeyboardViewController: UIInputViewController {
         config.background.cornerRadius = shape.radius
         config.contentInsets = .zero
         config.titleAlignment = .center
-        let button = UIButton(configuration: config)
+        let button = KeyButton(configuration: config, primaryAction: nil)
+        button.isMultipleTouchEnabled = true
         button.configurationUpdateHandler = { button in
             button.configuration?.background.backgroundColor = button.isHighlighted && !isCharacter ? Self.pressedKeyColor : Self.keyColor
         }
@@ -695,7 +698,7 @@ final class KeyboardViewController: UIInputViewController {
             // On touch-down, in the order keys are pressed: on release, fast typing (the next key
             // down before this one is up) dropped and reordered keys (안되었다 came in as 안뇠다).
             // ponytail: no slide-off to cancel.
-            button.addAction(UIAction { [unowned self, unowned button] _ in
+            let down: () -> Void = { [unowned self, unowned button] in
                 if let o = keyStack?.offset(of: button) { TraceLog.write(String(format: "TOUCH %@ %.1f %.1f lag=%.0fms", title, o.dx, o.dy,
                                                                                         (ProcessInfo.processInfo.systemUptime - (keyStack?.lastTouchTime ?? 0)) * 1000)) }
                 feedback(title)
@@ -712,7 +715,12 @@ final class KeyboardViewController: UIInputViewController {
                 if letter?.isLetter == true { keysBefore[id] = session.keys }
                 tap(title, touch: touch)
                 lastInput = id
-            }, for: .touchDown)
+            }
+            button.addAction(UIAction { _ in down() }, for: .touchDown)
+            // 같은 키를 두 손가락으로 빠르게 (앞 손가락이 아직 안 뗀 채): UIButton 은 두 번째 터치를 버렸다
+            button.onExtraTouch = { [unowned self] in
+                if title == "space" { feedback(title); tap("space"); lastInput = nil } else { down() }
+            }
             button.addTarget(self, action: #selector(dragged(_:event:)), for: [.touchDragInside, .touchDragOutside])
             button.addAction(UIAction { [unowned self, unowned button] action in
                 let id = ObjectIdentifier(button)
@@ -1344,7 +1352,13 @@ final class KeyboardViewController: UIInputViewController {
     /// more likely (log-probability per key) the neighbor's word must be. The system keyboard,
     /// measured on an iPhone 17 Pro simulator (UITests/HitAreas), moves its boundaries 2–8 pt by
     /// what is likely next; this was a quarter key (about 12 pt), which took keys not touched.
-    static let correctionShift: CGFloat = 6, correctionMargin = 1.0
+    static var correctionShift: CGFloat = 6, correctionMargin = 1.0
+    /// 설정의 보정 세기: 약하게 (4pt, 1.5) / 보통 (6pt, 1.0) / 강하게 (9pt, 0.6).
+    /// 강할수록 키 가장자리를 더 넓게 보고, 이웃 키 쪽 단어가 덜 그럴듯해도 바꾼다.
+    static func loadCorrection() {
+        let levels: [(CGFloat, Double)] = [(4, 1.5), (6, 1.0), (9, 0.6)]
+        (correctionShift, correctionMargin) = levels[min(max(KeyFeedback.correction, 0), 2)]
+    }
 
     /// How likely the keys are as a word in any enabled language (average log-probability per key).
     static func plausibility(_ keys: String, _ heuristic: HeuristicEngine) -> Double {
@@ -1970,6 +1984,35 @@ final class KeyboardViewController: UIInputViewController {
 
 /// The keys with no dead space: a touch in a gap between keys goes to the nearest key, as on
 /// the system keyboard (the gaps are a fifth of the keyboard's area; touches there were lost).
+/// 키 하나: 앞 터치를 아직 안 뗐는데 같은 키에 새 터치가 오면 (빠른 연타, 두 엄지) 그것도 한 번 누른 것으로.
+/// UIControl 은 한 번에 터치 하나만 따라가서 두 번째는 그냥 사라졌다.
+final class KeyButton: UIButton {
+    var onExtraTouch: (() -> Void)?
+    private var extra = Set<UITouch>()
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if isTracking, let onExtraTouch {
+            for touch in touches { extra.insert(touch); onExtraTouch() }
+            return
+        }
+        super.touchesBegan(touches, with: event)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let own = touches.subtracting(extra)
+        if !own.isEmpty { super.touchesMoved(own, with: event) }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let own = touches.subtracting(extra)
+        extra.subtract(touches)
+        if !own.isEmpty { super.touchesEnded(own, with: event) }
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let own = touches.subtracting(extra)
+        extra.subtract(touches)
+        if !own.isEmpty { super.touchesCancelled(own, with: event) }
+    }
+}
+
 final class KeyStack: UIStackView {
     var keys: [UIButton] = []
     /// How far from a key a touch in a gap still goes to it (bigger with the iPad's spacing).
