@@ -253,6 +253,14 @@ final class KeyboardViewController: UIInputViewController {
     /// 키만 있을 때의 키보드 높이 (번역 카드가 떠 있는 동안엔 꺼 둔다)
     private var contentHeight: NSLayoutConstraint?
 
+    /// 키보드 높이를 우리가 정한 키 높이로만: iOS 26 이 가끔 더 큰 높이를 줘서 막대 위에 빈칸이 생겼다
+    /// (형 화면: 번역 아이콘 위로 약 20pt 비고 키와는 3pt 붙음). 자체 크기 맞추기를 켜면 iOS 가
+    /// 키 높이 제약을 따른다.
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        inputView?.allowsSelfSizing = true
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         KeyboardSaved.note()
@@ -334,6 +342,13 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidAppear(animated)
         // Their hold on touch ends too: space types on release, and came only with the next key.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false; $0.delaysTouchesEnded = false }
+        // 나타난 뒤 한 번 더 높이를 알린다 (붙기 전에 정한 제약을 iOS 가 무시할 때가 있다)
+        if let h = contentHeight, abs(view.bounds.height - h.constant) > 1 {
+            TraceLog.write("HEIGHT view=\(view.bounds.height) want=\(h.constant)")
+            h.isActive = false
+            h.isActive = true
+            view.setNeedsLayout()
+        }
         if haptics, hasFullAccess { Self.haptic.prepare() }
         // 앱의 키보드 설정 화면에서 바꾸는 걸 바로 보여 준다 (설정이 바뀔 때 앱이 KeyboardLive 를 올린다)
         liveStamp = KeyboardLive.stamp
