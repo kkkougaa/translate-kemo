@@ -118,57 +118,13 @@ final class KeyboardViewController: UIInputViewController {
     /// Every key is a multiple of one key pitch (a tenth of the width inside the margins).
     /// 추천 막대와 첫 줄 키 사이: 막대 위에 빈 여백이 보이면 아래도 그만큼 (막대가 가운데),
     /// 위가 딱 붙어 있으면 0. 여백을 잴 수 없으면 iOS 26 은 12pt (유리판 여백이 늘 있었다).
-    private var barGap: CGFloat = {
-        if #available(iOS 26, *) { return 12 }
+    /// 추천 막대와 첫 줄 키 사이: 설정의 "막대 아래 간격" (KeyShape.barGap). iOS 26 전엔 0.
+    private var barGap: CGFloat {
+        if #available(iOS 26, *) { return shape.barGap * Self.scale }
         return 0
-    }()
+    }
     private weak var barView: UIStackView?
-    private var loggedTopGap: CGFloat = -1
-    private var loggedNoGap = false
 
-    /// 우리 키보드 위쪽에 iOS 가 비워 둔 여백 (키보드 판 위 끝 ~ 우리 화면 위 끝). 잴 수 없으면 nil.
-    private func topGapAboveKeyboard() -> CGFloat? {
-        guard view.window != nil else { return nil }
-        let ourTop = view.convert(CGPoint.zero, to: nil).y
-        var ancestor = view.superview
-        var depth = 0
-        while let a = ancestor, depth < 6 {
-            let top = a.convert(CGPoint.zero, to: nil).y
-            if ourTop - top > 1, a.bounds.height < view.bounds.height + 80 { return ourTop - top }
-            ancestor = a.superview
-            depth += 1
-        }
-        return nil
-    }
-
-    /// 막대 위 여백에 맞춰 막대 아래 간격을 다시 정한다 (막대가 위아래 가운데 오게)
-    private func fitBarGap() {
-        guard let barView, let keyStack, translationHost == nil else { return }
-        let above = topGapAboveKeyboard()
-        if let above, abs(above - loggedTopGap) > 0.5 {
-            loggedTopGap = above
-            SlipLog.write(String(format: "TOPGAP above=%.1f view=%.1f", above, view.bounds.height))
-        }
-        if above == nil, !loggedNoGap, view.window != nil {
-            // 못 잰 경우도 한 번은 남긴다: 위로 올라가며 각 칸의 위 끝·높이
-            loggedNoGap = true
-            var parts: [String] = [], a: UIView? = view, depth = 0
-            while let v = a, depth < 7 {
-                parts.append(String(format: "%@ y=%.1f h=%.1f", String(describing: type(of: v)),
-                                    v.convert(CGPoint.zero, to: nil).y, v.bounds.height))
-                a = v.superview; depth += 1
-            }
-            SlipLog.write("TOPGAP none " + parts.joined(separator: " | "))
-        }
-        guard let above else { return } // 못 재면 기본값 그대로
-        let gap = min(max(above, 0), 24)
-        guard abs(gap - barGap) > 1 else { return }
-        let delta = gap - barGap
-        barGap = gap
-        keyStack.setCustomSpacing(gap, after: barView)
-        keysHeight += delta
-        contentHeight?.constant += delta
-    }
     private static let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3, barHeight: CGFloat = 36, clipped: CGFloat = 11 / 3
     /// On a full-width iPad keyboard, heights, margins and type are this much bigger (widths follow
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
@@ -1491,7 +1447,6 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         updateOffsets()
-        fitBarGap()
     }
 
     // MARK: - Candidates
