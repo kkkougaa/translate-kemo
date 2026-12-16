@@ -43,6 +43,8 @@ struct LanguagePreferences: Equatable {
     var periodKey = true
     var spellFix = true
     var clipboardChip = true
+    /// 추천 바 오른쪽 끝의 AI 버튼 (맞춤법)
+    var aiButton = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -51,7 +53,7 @@ struct LanguagePreferences: Equatable {
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
         ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
-        ("kbClipboard", \.clipboardChip),
+        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton),
     ]
 
     /// The usual setups: who you talk to decides the pair.

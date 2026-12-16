@@ -186,12 +186,15 @@ final class KeyboardViewController: UIInputViewController {
         #else
         // translate-kemo: 추천 바 왼쪽 끝에 번역 버튼
         let translate = makeTranslateButton()
-        let bar = UIStackView(arrangedSubviews: [translate, candidates])
+        let ai = makeAIButton()
+        let bar = UIStackView(arrangedSubviews: [translate, candidates, ai])
         bar.spacing = 6
         bar.alignment = .center
         NSLayoutConstraint.activate([
             translate.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
             translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
+            ai.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
+            ai.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
             candidates.heightAnchor.constraint(equalTo: bar.heightAnchor),
         ])
         #endif
@@ -212,10 +215,13 @@ final class KeyboardViewController: UIInputViewController {
         stack.setCustomSpacing(0, after: bar)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
+        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? 0 : panelHeight)
+        self.stackTop = stackTop
         NSLayoutConstraint.activate(keyConstraints + [
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
+            stackTop,
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -shape.bottom),
             bar.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -Self.margin * Self.scale * 2),
             bar.heightAnchor.constraint(equalToConstant: Self.barHeight * Self.scale),
@@ -232,9 +238,10 @@ final class KeyboardViewController: UIInputViewController {
         let keyHeight = Self.keyHeight * shape.height
         let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + rowGap * 3 + shape.bottom
         contentHeight?.isActive = false
-        let height = view.heightAnchor.constraint(equalToConstant: total)
+        keysHeight = total
+        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
         height.priority = UILayoutPriority(999)
-        height.isActive = translationHost == nil
+        height.isActive = true
         contentHeight = height
         view.setNeedsLayout()
     }
@@ -268,6 +275,7 @@ final class KeyboardViewController: UIInputViewController {
         switchKey?.configuration?.attributedTitle = Self.functionTitle(current.switchLabel)
         updateSymbolKeys() // 영문 보조 글자 켜고 끄기
         translateButton?.isHidden = !current.translateButton
+        aiButton?.isHidden = !current.aiButton
         closeTranslation()
         afterAppear(current)
     }
@@ -363,6 +371,7 @@ final class KeyboardViewController: UIInputViewController {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
             (p.periodKey, p.spellFix, p.clipboardChip, p.autocorrect) = (n.periodKey, n.spellFix, n.clipboardChip, n.autocorrect)
+            p.aiButton = n.aiButton
             Self.preferences = p
         }
         sound = KeyFeedback.sound
@@ -380,6 +389,7 @@ final class KeyboardViewController: UIInputViewController {
         if let p = Self.preferences {
             switchKey?.configuration?.attributedTitle = Self.functionTitle(p.switchLabel)
             translateButton?.isHidden = !p.translateButton
+            aiButton?.isHidden = !p.aiButton
         }
         updateSymbolKeys()
         updateOffsets()
@@ -848,6 +858,7 @@ final class KeyboardViewController: UIInputViewController {
             updateSymbolKeys()
             return
         case "⌫":
+            if client.sink == nil { // 패널 요청 칸에 쓰는 중엔 되돌리기 없이 그냥 지운다
             if undoTranslation() { return }
             if let f = flipBefore, !sensitive, undoFlip(f) { return }
             // Only a veto if the fix is still the text right before the cursor (not a ⌫ after the
@@ -856,6 +867,7 @@ final class KeyboardViewController: UIInputViewController {
                 if c.suppress { PersonalFixes.veto(wrong: c.word, fix: c.fix) }
                 SlipLog.write("VETO \(c.word) → \(c.fix)")
             }
+            }
             key = .delete
         case "한あA": key = .cycle // always a switch key, unlike Esc (AppPolicy.standardSwitchKeys)
         case ".com":
@@ -863,6 +875,12 @@ final class KeyboardViewController: UIInputViewController {
             forgetTouches()
             textDocumentProxy.insertText(".com")
             lastInput = nil
+            refreshCandidates()
+            return
+        case "space" where client.sink != nil:
+            key = .printable(" ")
+        case "return" where client.sink != nil:
+            panelSink?.submit() // 요청 칸: 엔터로 보내기
             refreshCandidates()
             return
         case "space":
@@ -998,6 +1016,14 @@ final class KeyboardViewController: UIInputViewController {
 
     /// What the app would do with a key the session didn't take.
     private func passToApp(_ key: InputSession.Key) {
+        if let sink = client.sink { // 패널 요청 칸에 쓰는 중
+            switch key {
+            case .letter(let c), .printable(let c): sink.text.append(c)
+            case .delete: if !sink.text.isEmpty { sink.text.removeLast() }
+            default: break
+            }
+            return
+        }
         switch key {
         case .letter(let c), .printable(let c): ProxyClient.timed { textDocumentProxy.insertText(String(c)) }
         case .delete: ProxyClient.timed { textDocumentProxy.deleteBackward() }
@@ -1028,7 +1054,7 @@ final class KeyboardViewController: UIInputViewController {
     private func autocorrect() {
         flushCandidates()
         let word = client.marked
-        guard !word.isEmpty, !sensitive else { return } // a password is what it is
+        guard !word.isEmpty, !sensitive, client.sink == nil else { return } // a password is what it is
         // A word straight after . / @ : (README.md, a URL, an address) isn't one to correct.
         let attached = textDocumentProxy.documentContextBeforeInput?.dropLast(word.count).last
             .map { $0.isPunctuation || $0.isSymbol } ?? false
@@ -1481,7 +1507,6 @@ final class KeyboardViewController: UIInputViewController {
 
     private weak var translateButton: UIButton?
     private var translationHost: UIViewController?
-    private var translationHeight: NSLayoutConstraint?
     /// 바꿔 넣은 번역과 원래 글: 바로 다음 ⌫ 하나가 원래 글로 되돌린다
     private var translated: (inserted: String, original: String)?
 
@@ -1523,44 +1548,26 @@ final class KeyboardViewController: UIInputViewController {
         return button
     }
 
-    /// 고른 글이 있으면 그것만, 없으면 입력칸 글 전체를 공유 시트와 같은 카드로 번역한다.
+    /// 번역·AI 패널이 읽을 글: 고른 글이 있으면 그것만, 없으면 입력칸 글 전체.
     /// 키보드가 읽을 수 있는 건 iOS 가 넘겨주는 앞뒤 글까지라, 아주 긴 글은 그 부분만 바뀐다.
-    private func openTranslation() {
-        closeTranslation()
+    private func panelTarget() -> (text: String, whole: Bool) {
         session.commitForNewContext(client: client) // 치던 글자를 먼저 확정
         forgetTouches()
         lastInput = nil
         refreshCandidates()
         let proxy = textDocumentProxy
-        let original: String, whole: Bool
-        if let selected = proxy.selectedText, !selected.trimmed.isEmpty {
-            (original, whole) = (selected, false)
-        } else {
-            (original, whole) = ((proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? ""), true)
-        }
+        if let selected = proxy.selectedText, !selected.trimmed.isEmpty { return (selected, false) }
+        return ((proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? ""), true)
+    }
+
+    /// 번역 카드: 공유 시트와 같은 카드를 키보드 위에 붙여 띄운다 (키는 그대로 아래에).
+    private func openTranslation() {
+        closeTranslation()
+        let (original, whole) = panelTarget()
         let model = TLActionModel()
-        let host = TLKeyboardCard.host(model,
-                                       onClose: { [weak self] in self?.closeTranslation() },
-                                       onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) })
-        host.view.backgroundColor = UIColor(white: 0, alpha: 0.002) // 카드 밖 터치도 키로 안 새게
-        addChild(host)
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(host.view)
-        let height = view.heightAnchor.constraint(equalToConstant: max(view.bounds.height, 330 * Self.scale))
-        height.priority = UILayoutPriority(999)
-        NSLayoutConstraint.activate([
-            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            height,
-        ])
-        host.didMove(toParent: self)
-        keyStack?.isHidden = true
-        popup.isHidden = true
-        translationHost = host
-        translationHeight = height
-        contentHeight?.isActive = false
+        showPanel(TLKeyboardCard.host(model, sink: makeSink(),
+                                      onClose: { [weak self] in self?.closeTranslation() },
+                                      onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
         if original.trimmed.isEmpty {
             model.setEmpty()
         } else if !hasFullAccess {
@@ -1570,18 +1577,104 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// AI 맞춤법: 같은 자리에 고친 글을 보여 주고 바꿔 넣는다.
+    private func openSpell() {
+        closeTranslation()
+        let (original, whole) = panelTarget()
+        let model = TLSpellModel()
+        showPanel(TLKeyboardCard.spell(model, sink: makeSink(),
+                                       onClose: { [weak self] in self?.closeTranslation() },
+                                       onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
+        if original.trimmed.isEmpty {
+            model.fail("고칠 글이 없어요. 글을 쓰거나 고를 부분을 선택한 뒤 눌러 주세요.")
+        } else if !hasFullAccess {
+            model.fail("AI 맞춤법은 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
+        } else {
+            model.start(original)
+        }
+    }
+
+    /// 패널 높이: 키보드 위에 이만큼 붙는다 (아래쪽 요청 칸 포함)
+    private var panelHeight: CGFloat { 276 * Self.scale }
+
+    /// 패널의 요청 칸: 켜면 키가 앱 대신 그 칸으로 (ProxyClient.sink)
+    private var panelSink: PanelSink?
+    private func makeSink() -> PanelSink {
+        let sink = PanelSink()
+        sink.onActive = { [weak self, weak sink] on in
+            guard let self else { return }
+            session.commit(client: client) // 치던 글자를 지금 자리에 확정하고
+            forgetTouches()
+            lastInput = nil
+            client.sink = on ? sink : nil // 통로를 바꾼다
+            refreshCandidates()
+        }
+        panelSink = sink
+        return sink
+    }
+    private var stackTop: NSLayoutConstraint?
+    private var keysHeight: CGFloat = 0
+
+    private func showPanel(_ host: UIViewController) {
+        guard let panel = host.view else { return }
+        panel.backgroundColor = .clear
+        addChild(host)
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            panel.topAnchor.constraint(equalTo: view.topAnchor),
+            panel.heightAnchor.constraint(equalToConstant: panelHeight),
+        ])
+        host.didMove(toParent: self)
+        popup.isHidden = true
+        translationHost = host
+        stackTop?.constant = panelHeight
+        contentHeight?.constant = keysHeight + panelHeight
+        // 키보드 위로 스르륵 올라오는 느낌
+        panel.alpha = 0
+        panel.transform = CGAffineTransform(translationX: 0, y: 28)
+        UIView.animate(withDuration: 0.34, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.2) {
+            panel.alpha = 1
+            panel.transform = .identity
+        }
+    }
+
     private func closeTranslation() {
         guard let host = translationHost else { return }
+        panelSink?.setActive(false)
+        panelSink = nil
+        client.sink = nil
         host.willMove(toParent: nil)
         host.view.removeFromSuperview()
         host.removeFromParent()
         translationHost = nil
-        translationHeight?.isActive = false
-        contentHeight?.isActive = true
+        stackTop?.constant = 0
+        contentHeight?.constant = keysHeight
         view.setNeedsLayout()
-        translationHeight = nil
-        keyStack?.isHidden = false
     }
+
+    private func makeAIButton() -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = .zero
+        config.image = UIImage(systemName: "sparkle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .medium))
+        config.baseForegroundColor = .label // 흑백
+        let button = UIButton(configuration: config)
+        button.configurationUpdateHandler = { button in
+            button.alpha = button.isHighlighted ? 0.5 : 1
+            button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
+        }
+        button.accessibilityLabel = "AI 맞춤법"
+        button.addAction(UIAction { [unowned self] _ in
+            feedback("번역")
+            openSpell()
+        }, for: .touchUpInside)
+        button.isHidden = Self.preferences?.aiButton == false
+        aiButton = button
+        return button
+    }
+    private weak var aiButton: UIButton?
 
     private func replaceTranslated(_ text: String, original: String, whole: Bool) {
         closeTranslation()

@@ -1,15 +1,288 @@
 import SwiftUI
 import UIKit
 
-/// 키보드 자리에 띄우는 번역 카드 — 공유 시트 카드(ShareExtension/TLActionView)를 그대로 쓴다.
-/// 키보드 안의 글 칸엔 글자를 칠 수 없어서 답장 쓰기는 숨기고, API 키는 복사해 둔 걸 붙여 넣는다.
+/// 키보드 위에 붙는 패널 — 번역(공유 시트 카드 TLActionView 그대로)과 AI 맞춤법.
+/// 창이 따로 뜨는 느낌이 아니라 키보드 윗면에서 올라와 붙은 느낌: 위쪽만 둥글고, 아래는 추천 바에 딱 붙는다.
 enum TLKeyboardCard {
     @MainActor
-    static func host(_ model: TLActionModel, onClose: @escaping () -> Void,
+    static func host(_ model: TLActionModel, sink: PanelSink, onClose: @escaping () -> Void,
                      onReplace: @escaping (String) -> Void) -> UIViewController {
-        let card = TLActionView(m: model, onClose: onClose, onReplace: onReplace, embedded: true, inKeyboard: true)
-            .background(Color(UIColor.systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(6)
-        return UIHostingController(rootView: card)
+        sink.onSubmit = { [weak model] in model?.refine($0) }
+        return UIHostingController(rootView: TLKeyboardPanel {
+            TLActionView(m: model, onClose: onClose, onReplace: onReplace, embedded: true, inKeyboard: true)
+            TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 더 공손하게, 반말로)")
+        })
+    }
+
+    @MainActor
+    static func spell(_ model: TLSpellModel, sink: PanelSink, onClose: @escaping () -> Void,
+                      onReplace: @escaping (String) -> Void) -> UIViewController {
+        sink.onSubmit = { [weak model] in model?.refine($0) }
+        return UIHostingController(rootView: TLKeyboardPanel {
+            TLSpellView(m: model, onClose: onClose, onReplace: onReplace)
+            TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 존댓말로, 더 짧게)")
+        })
+    }
+}
+
+/// 키보드에 붙은 판: 위쪽 모서리만 둥글게, 손잡이, 위로 옅은 그림자
+struct TLKeyboardPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Capsule().fill(Color(UIColor.tertiaryLabel)).frame(width: 36, height: 4).padding(.top, 6)
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                .fill(Color(UIColor.systemBackground))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: -2)
+        )
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
+    }
+}
+
+// MARK: AI 맞춤법
+
+@MainActor
+final class TLSpellModel: ObservableObject {
+    @Published private(set) var source = ""
+    @Published private(set) var result = ""
+    @Published private(set) var error = ""
+    @Published private(set) var busy = false
+    @Published private(set) var done = false
+    @Published private(set) var needKey = false
+    @Published var toast: String?
+    private var task: Task<Void, Never>?
+    private var settings = TLActionStore.load()
+    /// 요청 칸에서 보낸 추가 요청 (다시 고칠 때 붙인다)
+    private var request = ""
+
+    var unchanged: Bool { done && result.trimmed == source.trimmed }
+
+    func start(_ text: String) {
+        source = String(text.prefix(4000))
+        run()
+    }
+
+    func fail(_ message: String) { error = message }
+
+    /// 추가 요청을 반영해 다시: 이때는 맞춤법만이 아니라 요청대로 고쳐도 된다
+    func refine(_ req: String) {
+        request = req
+        run()
+    }
+
+    func pasteKey() {
+        guard let k = UIPasteboard.general.string?.trimmed, !k.isEmpty else { error = "복사해 둔 키가 없어요."; return }
+        TLActionStore.saveOwnKey(k)
+        settings = TLActionStore.load()
+        run()
+    }
+
+    func run() {
+        task?.cancel()
+        let text = source
+        guard !text.trimmed.isEmpty else { return }
+        guard settings.hasKey else { needKey = true; return }
+        needKey = false
+        busy = true; done = false; result = ""; error = ""
+        let prompt = """
+        너는 맞춤법 교정기다. 아래 [글]의 맞춤법, 띄어쓰기, 오타, 문장부호만 고쳐라.
+        - 말투(반말·존댓말), 신조어·줄임말·초성체(ㅋㅋ, ㄱㅊ 등), 이모지, 줄바꿈, 언어는 그대로 둔다.
+        - 뜻을 바꾸거나 문장을 새로 쓰지 않는다. 고칠 게 없으면 그대로 돌려준다.
+        - 설명, 따옴표, 머리말 없이 고친 글만 출력한다.
+        [글]
+        \(text)
+        """ + (request.isEmpty ? "" : """
+
+        [추가 요청] \(request)
+        위 요청은 맞춤법 규칙보다 우선한다. 요청대로 [글]을 고쳐 쓰되, 고친 글만 출력한다.
+        """)
+        var gen: [String: Any] = ["temperature": 0.1, "maxOutputTokens": 2048]
+        if !settings.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(settings.effectiveModel) }
+        let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
+        let model = settings.effectiveModel, key = settings.apiKey.trimmed
+        task = Task { [weak self] in
+            do {
+                let full = try await Gemini.withRetry {
+                    try await Gemini.streamOnce(model: model, key: key, body: body, timeout: 25) { partial in
+                        self?.result = partial.trimmedStart
+                    }
+                }
+                guard let self, !Task.isCancelled else { return }
+                // 원문 끝의 줄바꿈·공백은 그대로 살린다
+                let tail = String(text.reversed().prefix { $0.isWhitespace }.reversed())
+                self.result = full.trimmed + tail
+                self.busy = false
+                self.done = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch is CancellationError {
+            } catch {
+                guard let self else { return }
+                self.busy = false
+                self.error = "오류: " + error.localizedDescription
+                if error.localizedDescription.contains("API 키") { self.needKey = true }
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+        }
+    }
+
+    func cancel() { task?.cancel() }
+
+    func copy() {
+        UIPasteboard.general.string = result
+        Haptics.light()
+        withAnimation { toast = "복사했어요" }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            withAnimation { self?.toast = nil }
+        }
+    }
+
+    /// 고친 낱말에 색을 칠한 글 (낱말 단위로 원문과 비교)
+    static func marked(_ old: String, _ new: String, tint: Color) -> AttributedString {
+        let a = old.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        let b = new.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        var inserted = Set<Int>()
+        for change in b.difference(from: a) { if case .insert(let o, _, _) = change { inserted.insert(o) } }
+        var out = AttributedString()
+        for (i, word) in b.enumerated() {
+            var piece = AttributedString(word)
+            if inserted.contains(i), !word.isEmpty {
+                piece.backgroundColor = tint.opacity(0.22)
+                piece.foregroundColor = tint
+            }
+            out += piece
+            if i < b.count - 1 { out += AttributedString(" ") }
+        }
+        return out
+    }
+}
+
+struct TLSpellView: View {
+    @ObservedObject var m: TLSpellModel
+    let onClose: () -> Void
+    let onReplace: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkle").font(.tl(size: 15, weight: .semibold))
+                Text("AI 맞춤법").font(.tl(size: 15, weight: .semibold))
+                if m.busy { ProgressView().controlSize(.small).padding(.leading, 2) }
+                Spacer()
+                if let toast = m.toast { Text(toast).font(.tl(size: 13)).foregroundStyle(Color.taAccent) }
+                Button { m.cancel(); onClose() } label: {
+                    Image(systemName: "xmark").font(.tl(size: 13, weight: .bold))
+                        .frame(width: 28, height: 28).background(Color.taFill, in: Circle())
+                }
+                .foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if m.needKey {
+                        Text("Gemini API 키가 필요해요. 키를 복사해 두고 아래를 눌러 주세요.")
+                            .font(.tl(size: 14)).foregroundStyle(.secondary)
+                        Button("복사한 키 붙여 넣기") { m.pasteKey() }.buttonStyle(.bordered)
+                    }
+                    if !m.error.isEmpty {
+                        Text(m.error).font(.tl(size: 14)).foregroundStyle(Color.taRed)
+                    }
+                    if m.unchanged {
+                        Text("고칠 곳이 없어요 👍").font(.tl(size: 15, weight: .medium)).foregroundStyle(Color.taAccent)
+                    }
+                    if !m.result.isEmpty {
+                        Text(m.done ? TLSpellModel.marked(m.source, m.result, tint: .taAccent) : AttributedString(m.result))
+                            .font(.tl(size: 16))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            if m.done, !m.unchanged {
+                HStack(spacing: 8) {
+                    Button { m.run() } label: { Label("다시", systemImage: "arrow.clockwise") }
+                        .buttonStyle(.bordered)
+                    Button { m.copy() } label: { Label("복사", systemImage: "doc.on.doc") }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button { onReplace(m.result) } label: { Text("바꿔 넣기").font(.tl(size: 15, weight: .semibold)) }
+                        .buttonStyle(.borderedProminent).tint(Color.taAccent)
+                }
+                .font(.tl(size: 14))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+    }
+}
+
+// MARK: 패널 안 요청 칸
+
+/// 패널의 요청 칸: 누르면 키보드 키가 앱 대신 이 칸으로 들어간다 (ProxyClient.sink).
+@MainActor
+final class PanelSink: ObservableObject {
+    @Published var text = ""
+    @Published private(set) var active = false
+    /// 켜고 끌 때 키보드가 치던 글자를 먼저 확정하고 통로를 바꾼다
+    var onActive: ((Bool) -> Void)?
+    var onSubmit: ((String) -> Void)?
+
+    func setActive(_ on: Bool) {
+        guard on != active else { return }
+        if !on { onActive?(false) } // 치던 글자를 이 칸에 확정한 뒤 닫는다
+        active = on
+        if on { onActive?(true) }
+    }
+
+    func submit() {
+        setActive(false)
+        let t = text.trimmed
+        guard !t.isEmpty else { return }
+        text = ""
+        onSubmit?(t)
+    }
+}
+
+struct TLRequestRow: View {
+    @ObservedObject var sink: PanelSink
+    let placeholder: String
+    @State private var blink = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 1) {
+                if sink.text.isEmpty && !sink.active {
+                    Text(placeholder).foregroundStyle(Color.taText3).lineLimit(1)
+                } else {
+                    Text(sink.text).lineLimit(1).truncationMode(.head)
+                    if sink.active {
+                        RoundedRectangle(cornerRadius: 1).fill(Color.taAccent).frame(width: 2, height: 18)
+                            .opacity(blink ? 0 : 1)
+                            .onAppear { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { blink = true } }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.tl(size: 15))
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(Color.taFill, in: Capsule())
+            .overlay(Capsule().stroke(sink.active ? Color.taAccent : .clear, lineWidth: 1.5))
+            .contentShape(Capsule())
+            .onTapGesture { sink.setActive(!sink.active) }
+            Button { sink.submit() } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+            }
+            .foregroundStyle(sink.text.trimmed.isEmpty ? Color.taText3 : Color.taAccent)
+            .disabled(sink.text.trimmed.isEmpty)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
     }
 }

@@ -115,6 +115,14 @@ final class TLActionModel: ObservableObject {
         translate()
     }
 
+    /// 키보드 패널의 요청 칸: 요청을 붙여 다시 번역한다
+    private var request = ""
+    func refine(_ req: String) {
+        request = "[추가 요청] " + req + "\n이 요청을 반영해 번역하세요."
+            + (result.isEmpty ? "" : "\n[직전 번역]\n" + String(result.prefix(1500)))
+        translate()
+    }
+
     func translate() {
         task?.cancel()
         seq += 1
@@ -136,7 +144,8 @@ final class TLActionModel: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let out = try await self.run(text, srcLang: sLang, tgtLang: tLang, strict: true, extra: "", draw: draw)
+                let out = try await self.run(text, srcLang: sLang, tgtLang: tLang, strict: request.isEmpty,
+                                             extra: request, draw: draw)
                 guard my == self.seq else { return }
                 self.result = out.text
                 self.comment = out.comment

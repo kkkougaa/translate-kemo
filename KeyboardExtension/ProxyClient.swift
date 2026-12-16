@@ -22,6 +22,9 @@ final class ProxyClient: TextClient {
 
     init(proxy: UITextDocumentProxy) { self.proxy = proxy }
 
+    /// translate-kemo: 패널의 요청 칸에 쓰는 동안엔 글자가 앱 대신 여기로 간다
+    weak var sink: PanelSink?
+
     /// Field diagnostics (1.0.17): time spent waiting on the host app over XPC (context reads,
     /// inserts, deletes) and how many such calls, per key. The controller resets these before a
     /// key and logs a SLOW line when the key stalls, to tell host round-trips from engine compute.
@@ -36,10 +39,10 @@ final class ProxyClient: TextClient {
         return body()
     }
     @inline(__always) private func xpc<T>(_ body: () -> T) -> T { Self.timed(body) }
-    private func contextBefore() -> String? { xpc { proxy.documentContextBeforeInput } }
-    private func selected() -> String? { xpc { proxy.selectedText } }
-    private func insert(_ text: String) { xpc { proxy.insertText(text) } }
-    private func deleteOne() { xpc { proxy.deleteBackward() } }
+    private func contextBefore() -> String? { if let sink { return sink.text }; return xpc { proxy.documentContextBeforeInput } }
+    private func selected() -> String? { if sink != nil { return nil }; return xpc { proxy.selectedText } }
+    private func insert(_ text: String) { if let sink { sink.text += text; return }; xpc { proxy.insertText(text) } }
+    private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; xpc { proxy.deleteBackward() } }
 
     /// Committed text before the cursor.
     private var committed: String {
