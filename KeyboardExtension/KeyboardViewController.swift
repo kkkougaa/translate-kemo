@@ -163,9 +163,8 @@ final class KeyboardViewController: UIInputViewController {
         bar.spacing = 6
         bar.alignment = .center
         NSLayoutConstraint.activate([
-            translate.widthAnchor.constraint(equalToConstant: 26 * Self.scale),
-            translate.heightAnchor.constraint(equalToConstant: 26 * Self.scale),
-            translate.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            translate.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
+            translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
             candidates.heightAnchor.constraint(equalTo: bar.heightAnchor),
         ])
         #endif
@@ -183,7 +182,7 @@ final class KeyboardViewController: UIInputViewController {
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = rowGap
-        stack.setCustomSpacing(4 * Self.scale, after: bar) // 번역 버튼이 첫 줄 키에 붙어 보이지 않게
+        stack.setCustomSpacing(0, after: bar)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate(keyConstraints + [
@@ -1291,7 +1290,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 추천 바 왼쪽 끝의 번역 버튼 — 앱 아이콘(logo). 그림자를 깔고 누르면 살짝 눌려 들어가서 누를 수 있는 게 보인다
     private func makeTranslateButton() -> UIButton {
-        let side = 26 * Self.scale
+        let side = 30 * Self.scale
         var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
         if let logo = UIImage(named: "logo", in: Bundle(for: KeyboardViewController.self), with: nil) {
