@@ -21,6 +21,9 @@ final class KeyboardViewController: UIInputViewController {
     private var keyStack: KeyStack?
     private weak var switchKey: UIButton?
     private var shifted = false
+    /// 영어·일본어로 이어 친 단어 수, 그리고 지금 키 가운데에 영문을 크게 그리는지
+    private var latinRun = 0
+    private var latinFace = false
     /// 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음)
     private var capsLock = false
     private var lastShiftAt: CFTimeInterval = 0
@@ -318,6 +321,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        latinRun = 0; latinFace = false
         KeyboardSaved.note()
         // 앱에서 글꼴을 바꿨을 수 있으니 다시 읽고, 앱 그룹이 통하는지 앱에 알린다
         TLFont.reset()
@@ -985,7 +989,10 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         let jamo = Self.jamo[letter].map { shifted ? ($0.1 ?? $0.0) : $0.0 } ?? String(letter)
-        button.configuration?.attributedTitle = AttributedString(jamo, attributes: .init([.font: Self.font(23)]))
+        let english = shifted ? letter.uppercased() : String(letter)
+        // 영어·일본어로 이어 치는 중: 가운데 영문, 왼쪽 위 자모 (보조 글자를 꺼 뒀어도 자모는 보인다)
+        if latinFace { hint?.text = jamo; hint?.isHidden = false }
+        button.configuration?.attributedTitle = AttributedString(latinFace ? english : jamo, attributes: .init([.font: Self.font(23)]))
         // 왼쪽 위 영문과 겹치지 않게 자모를 조금 아래로 (가운데에서 4pt)
         button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 8 * Self.scale, leading: 0, bottom: 0, trailing: 0)
     }
@@ -1019,6 +1026,25 @@ final class KeyboardViewController: UIInputViewController {
             } else {
                 setSymbol(shiftKey, capsLock ? "capslock.fill" : shifted ? "shift.fill" : "shift")
             }
+        }
+    }
+
+    /// 단어를 마칠 때: 영어·일본어로 두 단어를 이어 쳤으면 키 가운데를 영문으로, 한국어 단어가 나오면 다시 자모로
+    private func noteWordLanguage(_ language: Language?) {
+        switch language {
+        case .english?, .japanese?: latinRun += 1
+        case .korean?, .mixed?: latinRun = 0
+        case nil: return
+        }
+        setLatinFace(latinRun >= 2 && Self.preferences?.latinFace != false)
+    }
+
+    private func setLatinFace(_ on: Bool) {
+        guard on != latinFace else { return }
+        latinFace = on
+        guard !numbers, let keyStack else { return }
+        UIView.transition(with: keyStack, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            self.letterKeys.forEach { self.label($0.button, $0.letter) }
         }
     }
 
@@ -1269,6 +1295,7 @@ final class KeyboardViewController: UIInputViewController {
     private func autocorrect() {
         flushCandidates()
         let word = client.marked
+        if !word.isEmpty, client.sink == nil { noteWordLanguage(session.lastTrace?.decision.language) }
         guard !word.isEmpty, !sensitive, client.sink == nil else { return } // a password is what it is
         // A word straight after . / @ : (README.md, a URL, an address) isn't one to correct.
         let attached = textDocumentProxy.documentContextBeforeInput?.dropLast(word.count).last

@@ -54,6 +54,8 @@ struct LanguagePreferences: Equatable {
     /// 실험: 뜬 직후 높이를 1pt 바꿨다 되돌려 iOS 가 키보드 틀을 다시 재게 한다 (공식 키보드를 다녀오면
     /// 그 키보드의 윗줄 높이가 남아 위에 빈 여백이 생기는 iOS 버그 FB21449121 를 지워 보려고)
     var heightNudge = true
+    /// 영어·일본어로 두 단어 넘게 이어 치면 키 가운데를 영문으로, 자모를 왼쪽 위로 바꾼다
+    var latinFace = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -62,7 +64,7 @@ struct LanguagePreferences: Equatable {
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
         ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
-        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory), ("kbPanelAbove", \.panelAbove), ("kbSolidBg", \.solidBackground), ("kbHeightNudge", \.heightNudge),
+        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory), ("kbPanelAbove", \.panelAbove), ("kbSolidBg", \.solidBackground), ("kbHeightNudge", \.heightNudge), ("kbLatinFace", \.latinFace),
     ]
 
     /// The usual setups: who you talk to decides the pair.
