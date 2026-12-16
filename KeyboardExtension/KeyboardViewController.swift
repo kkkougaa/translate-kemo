@@ -211,7 +211,20 @@ final class KeyboardViewController: UIInputViewController {
         ])
         #endif
         // The third row's letters line up under the others; shift and delete take what's left.
-        var views: [UIView] = [bar, makeRow(rows[0]), makeRow(rows[1])]
+        // 일본어를 쓰면 L 오른쪽 빈칸에 장음 ー 키 (아이폰 일본어 로마자 자판처럼).
+        // 왼쪽에 같은 폭의 빈칸을 둬서 a~l 자리는 그대로. 키는 - 를 보내고, 일본어 단어에선 ー 가 된다.
+        let middle: UIStackView
+        if Self.preferences?.japanese == true {
+            middle = makeRow(rows[1] + [("-", 0.5)])
+            let spacer = UIView()
+            spacer.isUserInteractionEnabled = false
+            middle.insertArrangedSubview(spacer, at: 0)
+            keyConstraints.append(spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05,
+                                                                constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.05 - shape.gap))
+        } else {
+            middle = makeRow(rows[1])
+        }
+        var views: [UIView] = [bar, makeRow(rows[0]), middle]
         let side = shape.sideKeys
         let thirdRow = UIStackView(arrangedSubviews: [makeKey("⇧", units: side), makeRow(rows[2]), makeKey("⌫", units: side)])
         thirdRow.distribution = .equalSpacing
@@ -832,7 +845,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 기본 키보드에 쓰인 글자 (영문 키 이름 → 보이는 글)
-    private static let faces = ["space": "", "⇧": "", "⌫": ""]
+    private static let faces = ["space": "", "⇧": "", "⌫": "", "-": "ー"]
     /// 기본 키보드처럼 SF Symbols 로 그리는 키
     private static let symbolNames = ["⇧": "shift", "⌫": "delete.left"]
 
