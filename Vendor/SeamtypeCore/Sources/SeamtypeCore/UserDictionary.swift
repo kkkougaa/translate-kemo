@@ -141,7 +141,8 @@ public struct UserDictionary: Equatable, Sendable {
             return true
         }
         guard keys.count <= Self.longestLearned else { return false }
-        let sure = current?.language == language
+        // translate-kemo: 한あA로 한 번 바꾸면 바로 기억 (원래는 두 번째에야 확실히)
+        let sure = true
         let entry = Entry(keys: keys, language: language, source: .learned, strength: sure ? .sure : .weak,
                           last: Self.day(today))
         if let index { entries[index] = entry } else { entries.append(entry) }
