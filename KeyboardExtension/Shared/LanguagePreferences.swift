@@ -39,6 +39,10 @@ struct LanguagePreferences: Equatable {
     var popup = true
     var doubleSpacePeriod = true
     var translateButton = true
+    /// 스페이스 옆 온점 키, 자주 틀리는 맞춤법 고치기, 빈 막대에 붙여넣기 칸
+    var periodKey = true
+    var spellFix = true
+    var clipboardChip = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -46,7 +50,8 @@ struct LanguagePreferences: Equatable {
         ("touchCorrection", \.touchCorrection), ("nextWords", \.nextWords),
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
-        ("kbTranslate", \.translateButton),
+        ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
+        ("kbClipboard", \.clipboardChip),
     ]
 
     /// The usual setups: who you talk to decides the pair.

@@ -43,10 +43,13 @@ struct TLKeyboardPage: View {
                 Toggle("키 왼쪽 위에 영문 글자", isOn: $preferences.hints)
                 Toggle("누른 글자 크게 보기", isOn: $preferences.popup)
                 Toggle("스페이스 두 번으로 마침표", isOn: $preferences.doubleSpacePeriod)
+                Toggle("스페이스 옆 온점(.) 키", isOn: $preferences.periodKey)
+                Toggle("빈 추천 바에 붙여넣기", isOn: $preferences.clipboardChip)
             } header: {
                 Text("키보드")
             } footer: {
-                Text("번역 버튼: 글을 골라서 누르면 고른 글만, 그냥 누르면 입력칸 글 전체를 번역해요. 바꿔 넣은 바로 뒤에 ⌫ 를 누르면 원래 글로 돌아와요.")
+                Text("번역 버튼: 글을 골라서 누르면 고른 글만, 그냥 누르면 입력칸 글 전체를 번역해요. 바꿔 넣은 바로 뒤에 ⌫ 를 누르면 원래 글로 돌아와요.\n"
+                     + "온점 키를 끄면 그 자리만큼 스페이스가 넓어져요. 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음), ⌫ 를 누른 채 왼쪽으로 밀면 한 단어씩 지워요.")
             }
 
             Section {
@@ -72,12 +75,13 @@ struct TLKeyboardPage: View {
             Section {
                 Toggle("추천 단어", isOn: $preferences.suggestions)
                 Toggle("자동 고침", isOn: $preferences.autocorrect)
+                Toggle("자주 틀리는 맞춤법 고치기", isOn: $preferences.spellFix)
                 Toggle("가장자리 터치 보정", isOn: $preferences.touchCorrection)
                 Toggle("다음 단어 예측 (일본어)", isOn: $preferences.nextWords)
             } header: {
                 Text("추천과 교정")
             } footer: {
-                Text("키를 칠 때마다 계산해요. 입력이 느리게 느껴지면 꺼 보세요.")
+                Text("맞춤법 고치기: 몇일 → 며칠, 할께 → 할게, 됬다 → 됐다, 어떻해 → 어떡해 처럼 소리 나는 대로 쓴 말을 스페이스에서 고쳐요. 바로 ⌫ 를 누르면 되돌리고, 그 단어는 다음부터 안 고쳐요.")
             }
 
             Section {

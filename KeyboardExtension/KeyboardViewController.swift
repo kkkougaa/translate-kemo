@@ -21,6 +21,9 @@ final class KeyboardViewController: UIInputViewController {
     private var keyStack: KeyStack?
     private weak var switchKey: UIButton?
     private var shifted = false
+    /// 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음)
+    private var capsLock = false
+    private var lastShiftAt: CFTimeInterval = 0
     /// 123 mode: the letter keys type digits and symbols.
     private var numbers = false
     /// Within 123 mode, the second symbol page (#+=) is showing.
@@ -137,7 +140,11 @@ final class KeyboardViewController: UIInputViewController {
             "qwertyuiop".map { (String($0), 1) },
             "asdfghjkl".map { (String($0), 1) },
             "zxcvbnm".map { (String($0), 1) },
-            [("123", 1.25)] + (globe ? [("🌐", 1.25)] : []) + [("한あA", 1.25), ("space", globe ? 3.25 : 4.5), (".", 1), ("return", 2)],
+            [("123", 1.25)] + (globe ? [("🌐", 1.25)] : []) + [("한あA", 1.25)]
+                + (Self.preferences?.periodKey == false
+                    ? [("space", globe ? 4.25 : 5.5)] // 온점 키를 빼면 그 자리를 스페이스가 쓴다
+                    : [("space", globe ? 3.25 : 4.5), (".", 1)])
+                + [("return", 2)],
         ]
         let rowGap = shape.rowGap * Self.scale
         candidateRow.spacing = 4
@@ -260,6 +267,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func afterAppear(_ current: LanguagePreferences) {
+        updateReturnKey()
         sound = KeyFeedback.sound
         haptics = KeyFeedback.haptics
         if !counted { counted = true; Self.alive += 1 }
@@ -332,6 +340,7 @@ final class KeyboardViewController: UIInputViewController {
         if var p = Self.preferences {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
+            (p.periodKey, p.spellFix, p.clipboardChip, p.autocorrect) = (n.periodKey, n.spellFix, n.clipboardChip, n.autocorrect)
             Self.preferences = p
         }
         sound = KeyFeedback.sound
@@ -374,6 +383,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         checkSensitive()
+        updateReturnKey()
         TraceLog.write("textDidChange ctx=[\(textDocumentProxy.documentContextBeforeInput ?? "nil")] client.marked=[\(client.marked)]")
         documentChanged()
     }
@@ -483,6 +493,7 @@ final class KeyboardViewController: UIInputViewController {
         if title == "⇧" { shiftKey = button }
         if title == "123" { numbersKey = button }
         if title == "space" { spaceKey = button }
+        if title == "return" { returnKey = button }
         if title == "🌐" {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         } else {
@@ -585,8 +596,24 @@ final class KeyboardViewController: UIInputViewController {
     /// Delete repeats while held: after 0.4s, every 0.1s (azooKey's timing).
     private var repeating: Task<Void, Never>?
 
+    /// ⌫ 밀기로 이번에 지운 단어 수
+    private var wordsDeleted = 0
+
+    /// 커서 앞 단어 하나 (그 앞 띄어쓰기까지)
+    private func deletePreviousWord() {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        guard !before.isEmpty else { return }
+        var n = 0
+        var chars = Array(before)
+        while let c = chars.last, c.isWhitespace { chars.removeLast(); n += 1 }
+        if let c = chars.last, !c.isLetter, !c.isNumber { n += 1 } // 문장부호 하나
+        else { while let c = chars.last, c.isLetter || c.isNumber { chars.removeLast(); n += 1 } }
+        for _ in 0..<max(n, 1) { textDocumentProxy.deleteBackward() }
+    }
+
     private func repeatWhileHeld(_ button: UIButton) {
         button.addAction(UIAction { [unowned self] _ in
+            wordsDeleted = 0
             repeating?.cancel()
             repeating = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -610,6 +637,24 @@ final class KeyboardViewController: UIInputViewController {
     /// moving the cursor, one character per `cursorStep` (Android's values).
     private static let swipeUp: CGFloat = 18, cursorStart: CGFloat = 14, cursorStep: CGFloat = 9
     private weak var spaceKey: UIButton?
+    private weak var returnKey: UIButton?
+
+    /// 리턴 키에 입력칸이 원하는 이름 (검색·보내기·이동…), 아이폰 기본 키보드처럼
+    private func updateReturnKey() {
+        let name: String
+        switch textDocumentProxy.returnKeyType ?? .default {
+        case .search, .google, .yahoo: name = "검색"
+        case .send: name = "보내기"
+        case .go, .route: name = "이동"
+        case .done: name = "완료"
+        case .next: name = "다음"
+        case .join: name = "참가"
+        case .continue: name = "계속"
+        case .emergencyCall: name = "긴급"
+        default: name = "return"
+        }
+        returnKey?.configuration?.attributedTitle = Self.functionTitle(name)
+    }
     /// Per key held: where it went down (KeyStack's coordinates), the word's keys before its
     /// letter (for a swipe up to replace it), and whether it became a gesture (no tap on release).
     private var downAt: [ObjectIdentifier: CGPoint] = [:]
@@ -624,6 +669,21 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func dragged(_ button: UIButton, event: UIEvent) {
         let id = ObjectIdentifier(button)
         guard let keyStack, let start = downAt[id], let point = event.touches(for: button)?.first?.location(in: keyStack) else { return }
+        if button.accessibilityLabel == "delete" {
+            // ⌫ 를 누른 채 왼쪽으로 밀면 한 단어씩 (40pt 마다) 지운다
+            let words = Int((start.x - point.x) / 40)
+            guard words > wordsDeleted else { return }
+            repeating?.cancel()
+            repeating = nil
+            gestured.insert(id)
+            if !session.keys.isEmpty || session.conversion != nil { session.commit(client: client) }
+            forgetTouches()
+            lastInput = nil
+            for _ in wordsDeleted..<words { deletePreviousWord() }
+            wordsDeleted = words
+            refreshCandidates()
+            return
+        }
         if button === spaceKey {
             if cursorFrom == nil {
                 guard abs(point.x - start.x) >= Self.cursorStart else { return }
@@ -700,7 +760,7 @@ final class KeyboardViewController: UIInputViewController {
                 shiftKey.configuration?.image = nil
                 shiftKey.configuration?.attributedTitle = Self.functionTitle(secondSymbols ? "123" : "#+=", size: 16)
             } else {
-                setSymbol(shiftKey, shifted ? "shift.fill" : "shift")
+                setSymbol(shiftKey, capsLock ? "capslock.fill" : shifted ? "shift.fill" : "shift")
             }
         }
     }
@@ -730,7 +790,10 @@ final class KeyboardViewController: UIInputViewController {
         switch title {
         case "⇧":
             if numbers { secondSymbols.toggle() } // in 123 mode the shift key switches symbol pages
+            else if capsLock { capsLock = false; shifted = false }
+            else if shifted, CACurrentMediaTime() - lastShiftAt < 0.35 { capsLock = true } // 두 번 빠르게: 고정
             else { shifted.toggle() }
+            lastShiftAt = CACurrentMediaTime()
             updateSymbolKeys()
             return
         case "123":
@@ -785,7 +848,7 @@ final class KeyboardViewController: UIInputViewController {
             let c = Character(shifted ? letter.uppercased() : String(letter))
             key = c.isLetter ? .letter(c) : .printable(c)
             // one-shot shift, inline so it doesn't clear a correction this same tap just made (VETO)
-            if shifted { shifted = false; letterKeys.forEach { label($0.button, $0.letter) } }
+            if shifted, !capsLock { shifted = false; letterKeys.forEach { label($0.button, $0.letter) }; updateSymbolKeys() }
         }
         let before = session.keys
         send(key, touch: touch)
@@ -932,6 +995,13 @@ final class KeyboardViewController: UIInputViewController {
         }
         guard entry == nil else { return }
         guard Self.preferences?.autocorrect != false else { return }
+        // 자주 틀리는 맞춤법 (몇일 → 며칠, 할께 → 할게): 한 키 실수 교정보다 먼저
+        if Self.preferences?.spellFix != false, let fix = KoreanSpellFix.fix(word), !PersonalFixes.isVetoed(wrong: word, fix: fix) {
+            TraceLog.write("SPELL \(word) → \(fix)")
+            if !sensitive { SlipLog.write("SPELL \(word) → \(fix)") }
+            if replaceWord(with: fix) { pendingCorrection = (word, fix, true) }
+            return
+        }
         // Kana with romaji left over (てh) goes in as English: its typo fix too.
         let leftover = session.lastTrace?.decision.language == .japanese && word.contains(where: \.isASCII)
         // With the bar's suggestions off, the fix is looked up only here, on Space.
@@ -1167,6 +1237,14 @@ final class KeyboardViewController: UIInputViewController {
                         textDocumentProxy.insertText(" ")
                     }
                 }
+            }
+        }
+        // 빈 막대: 복사해 둔 글이 있으면 붙여넣기 칸 (누를 때만 읽는다)
+        if entries.isEmpty, session.keys.isEmpty, Self.preferences?.clipboardChip != false, hasFullAccess,
+           UIPasteboard.general.hasStrings {
+            addCandidate("📋 붙여넣기", selected: false) { [unowned self] in
+                if let text = UIPasteboard.general.string { textDocumentProxy.insertText(text) }
+                refreshCandidates()
             }
         }
         if candidates.isEmpty, session.keys.isEmpty, Self.preferences?.nextWords != false,
