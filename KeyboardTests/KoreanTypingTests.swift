@@ -40,7 +40,7 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertNil(KoreanSpellFix.fix("안녕"))
     }
 
-    func testTwoSlips() {
+    @MainActor func testTwoSlips() {
         let model = heuristic.korean
         // 안녕하세요 의 두 군데 실수: dkssudgktpdy → dlssudgktpdy(ㅏ→ㅣ) + gk→gl
         let start = CACurrentMediaTime()
