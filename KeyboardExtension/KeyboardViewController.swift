@@ -200,7 +200,20 @@ final class KeyboardViewController: UIInputViewController {
             candidateRow.heightAnchor.constraint(equalTo: candidates.frameLayoutGuide.heightAnchor),
         ])
         candidateRowFills = candidateRow.widthAnchor.constraint(equalTo: candidates.frameLayoutGuide.widthAnchor)
+        // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
+        // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
+        let keyHeight = Self.keyHeight * shape.height
+        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + rowGap * 3 + shape.bottom
+        contentHeight?.isActive = false
+        let height = view.heightAnchor.constraint(equalToConstant: total)
+        height.priority = UILayoutPriority(999)
+        height.isActive = translationHost == nil
+        contentHeight = height
+        view.setNeedsLayout()
     }
+
+    /// 키만 있을 때의 키보드 높이 (번역 카드가 떠 있는 동안엔 꺼 둔다)
+    private var contentHeight: NSLayoutConstraint?
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -415,6 +428,8 @@ final class KeyboardViewController: UIInputViewController {
         keyButtons = []
         letterKeys = []
         keyConstraints = []
+        contentHeight?.isActive = false
+        contentHeight = nil
         (downAt, keysBefore, gestured, lastInput) = ([:], [:], [], nil)
         shifted = false
         numbers = false
@@ -1358,6 +1373,7 @@ final class KeyboardViewController: UIInputViewController {
         popup.isHidden = true
         translationHost = host
         translationHeight = height
+        contentHeight?.isActive = false
         if original.trimmed.isEmpty {
             model.setEmpty()
         } else if !hasFullAccess {
@@ -1374,6 +1390,8 @@ final class KeyboardViewController: UIInputViewController {
         host.removeFromParent()
         translationHost = nil
         translationHeight?.isActive = false
+        contentHeight?.isActive = true
+        view.setNeedsLayout()
         translationHeight = nil
         keyStack?.isHidden = false
     }
