@@ -385,7 +385,7 @@ final class KeyboardViewController: UIInputViewController {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
             (p.periodKey, p.spellFix, p.clipboardChip, p.autocorrect) = (n.periodKey, n.spellFix, n.clipboardChip, n.autocorrect)
-            (p.aiButton, p.clipHistory) = (n.aiButton, n.clipHistory)
+            (p.aiButton, p.clipHistory, p.panelAbove) = (n.aiButton, n.clipHistory, n.panelAbove)
             Self.preferences = p
         }
         sound = KeyFeedback.sound
@@ -1585,7 +1585,7 @@ final class KeyboardViewController: UIInputViewController {
         closeTranslation()
         let (original, whole) = panelTarget()
         let model = TLActionModel()
-        showPanel(TLKeyboardCard.host(model, sink: makeSink(),
+        showPanel(TLKeyboardCard.host(model, sink: panelAbove ? makeSink() : nil,
                                       onClose: { [weak self] in self?.closeTranslation() },
                                       onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
         if original.trimmed.isEmpty {
@@ -1602,7 +1602,7 @@ final class KeyboardViewController: UIInputViewController {
         closeTranslation()
         let (original, whole) = panelTarget()
         let model = TLSpellModel()
-        showPanel(TLKeyboardCard.spell(model, sink: makeSink(),
+        showPanel(TLKeyboardCard.spell(model, sink: panelAbove ? makeSink() : nil,
                                        onClose: { [weak self] in self?.closeTranslation() },
                                        onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
         if original.trimmed.isEmpty {
@@ -1652,6 +1652,9 @@ final class KeyboardViewController: UIInputViewController {
         return sink
     }
     private var stackTop: NSLayoutConstraint?
+    /// 패널이 키를 덮고 있나 (2번 방식)
+    private var panelOverlay = false
+    private var panelAbove: Bool { Self.preferences?.panelAbove != false }
     private var keysHeight: CGFloat = 0
 
     private func showPanel(_ host: UIViewController) {
@@ -1660,17 +1663,28 @@ final class KeyboardViewController: UIInputViewController {
         addChild(host)
         panel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(panel)
+        let above = panelAbove
+        panelOverlay = !above
         NSLayoutConstraint.activate([
             panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             panel.topAnchor.constraint(equalTo: view.topAnchor),
-            panel.heightAnchor.constraint(equalToConstant: panelHeight),
+            above ? panel.heightAnchor.constraint(equalToConstant: panelHeight)
+                  : panel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         host.didMove(toParent: self)
         popup.isHidden = true
         translationHost = host
-        stackTop?.constant = panelHeight
-        contentHeight?.constant = keysHeight + panelHeight
+        if above {
+            // 1) 키보드를 위로 늘려 키 위에 붙인다 (키는 그대로 보이고 요청 칸에 칠 수 있다)
+            stackTop?.constant = panelHeight
+            contentHeight?.constant = keysHeight + panelHeight
+        } else {
+            // 2) 키 위에 덮어 띄운다 (예전 방식)
+            panel.backgroundColor = UIColor(white: 0, alpha: 0.002) // 패널 밖 터치가 키로 안 새게
+            keyStack?.isHidden = true
+            contentHeight?.constant = max(keysHeight, 330 * Self.scale)
+        }
         // 키보드 위로 스르륵 올라오는 느낌
         panel.alpha = 0
         panel.transform = CGAffineTransform(translationX: 0, y: 28)
@@ -1691,6 +1705,8 @@ final class KeyboardViewController: UIInputViewController {
         translationHost = nil
         stackTop?.constant = 0
         contentHeight?.constant = keysHeight
+        keyStack?.isHidden = false
+        panelOverlay = false
         view.setNeedsLayout()
     }
 

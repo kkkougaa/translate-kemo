@@ -47,6 +47,8 @@ struct LanguagePreferences: Equatable {
     var aiButton = true
     /// 클립보드 기록 (키보드가 떠 있을 때 복사된 것)
     var clipHistory = true
+    /// 번역·AI 패널: 켜면 키보드를 위로 늘려 키 위에 붙이고 (요청 칸도), 끄면 키를 덮어 띄운다
+    var panelAbove = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
         ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
@@ -55,7 +57,7 @@ struct LanguagePreferences: Equatable {
         ("nearbyKeys", \.nearbyKeys), ("adaptToTouch", \.adaptToTouch), ("swipeSymbols", \.swipeSymbols),
         ("kbHints", \.hints), ("kbPopup", \.popup), ("kbDoubleSpace", \.doubleSpacePeriod),
         ("kbTranslate", \.translateButton), ("kbPeriodKey", \.periodKey), ("kbSpellFix", \.spellFix),
-        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory),
+        ("kbClipboard", \.clipboardChip), ("kbAI", \.aiButton), ("kbClipHistory", \.clipHistory), ("kbPanelAbove", \.panelAbove),
     ]
 
     /// The usual setups: who you talk to decides the pair.

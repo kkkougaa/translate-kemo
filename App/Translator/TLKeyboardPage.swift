@@ -44,6 +44,7 @@ struct TLKeyboardPage: View {
             Section {
                 Toggle("추천 바에 번역 버튼", isOn: $preferences.translateButton)
                 Toggle("추천 바에 AI 버튼 (맞춤법)", isOn: $preferences.aiButton)
+                Toggle("번역·AI 창을 키 위로 올려 띄우기", isOn: $preferences.panelAbove)
                 Toggle("키 왼쪽 위에 영문 글자", isOn: $preferences.hints)
                 Toggle("누른 글자 크게 보기", isOn: $preferences.popup)
                 Toggle("스페이스 두 번으로 마침표", isOn: $preferences.doubleSpacePeriod)

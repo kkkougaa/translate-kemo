@@ -5,12 +5,12 @@ import UIKit
 /// 창이 따로 뜨는 느낌이 아니라 키보드 윗면에서 올라와 붙은 느낌: 위쪽만 둥글고, 아래는 추천 바에 딱 붙는다.
 enum TLKeyboardCard {
     @MainActor
-    static func host(_ model: TLActionModel, sink: PanelSink, onClose: @escaping () -> Void,
+    static func host(_ model: TLActionModel, sink: PanelSink?, onClose: @escaping () -> Void,
                      onReplace: @escaping (String) -> Void) -> UIViewController {
-        sink.onSubmit = { [weak model] in model?.refine($0) }
+        sink?.onSubmit = { [weak model] in model?.refine($0) }
         return UIHostingController(rootView: TLKeyboardPanel {
             TLActionView(m: model, onClose: onClose, onReplace: onReplace, embedded: true, inKeyboard: true)
-            TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 더 공손하게, 반말로)")
+            if let sink { TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 더 공손하게, 반말로)") }
         })
     }
 
@@ -20,12 +20,12 @@ enum TLKeyboardCard {
     }
 
     @MainActor
-    static func spell(_ model: TLSpellModel, sink: PanelSink, onClose: @escaping () -> Void,
+    static func spell(_ model: TLSpellModel, sink: PanelSink?, onClose: @escaping () -> Void,
                       onReplace: @escaping (String) -> Void) -> UIViewController {
-        sink.onSubmit = { [weak model] in model?.refine($0) }
+        sink?.onSubmit = { [weak model] in model?.refine($0) }
         return UIHostingController(rootView: TLKeyboardPanel {
             TLSpellView(m: model, onClose: onClose, onReplace: onReplace)
-            TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 존댓말로, 더 짧게)")
+            if let sink { TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 존댓말로, 더 짧게)") }
         })
     }
 }
