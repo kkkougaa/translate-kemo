@@ -110,8 +110,47 @@ final class KeyboardViewController: UIInputViewController {
     /// a 36pt candidate bar. The system's last row reaches 3⅔pt lower than iOS lets a third-party
     /// keyboard draw (it clips there), so our last row is that much shorter (`clipped`).
     /// Every key is a multiple of one key pitch (a tenth of the width inside the margins).
-    /// 추천 막대와 첫 줄 키 사이
-    private static let barGap: CGFloat = 12
+    /// 추천 막대와 첫 줄 키 사이: 막대 위에 빈 여백이 보이면 아래도 그만큼 (막대가 가운데),
+    /// 위가 딱 붙어 있으면 0. 여백을 잴 수 없으면 iOS 26 은 12pt (유리판 여백이 늘 있었다).
+    private var barGap: CGFloat = {
+        if #available(iOS 26, *) { return 12 }
+        return 0
+    }()
+    private weak var barView: UIStackView?
+    private var loggedTopGap: CGFloat = -1
+
+    /// 우리 키보드 위쪽에 iOS 가 비워 둔 여백 (키보드 판 위 끝 ~ 우리 화면 위 끝). 잴 수 없으면 nil.
+    private func topGapAboveKeyboard() -> CGFloat? {
+        guard view.window != nil else { return nil }
+        let ourTop = view.convert(CGPoint.zero, to: nil).y
+        var ancestor = view.superview
+        var depth = 0
+        while let a = ancestor, depth < 6 {
+            let top = a.convert(CGPoint.zero, to: nil).y
+            if ourTop - top > 1, a.bounds.height < view.bounds.height + 80 { return ourTop - top }
+            ancestor = a.superview
+            depth += 1
+        }
+        return nil
+    }
+
+    /// 막대 위 여백에 맞춰 막대 아래 간격을 다시 정한다 (막대가 위아래 가운데 오게)
+    private func fitBarGap() {
+        guard let barView, let keyStack, translationHost == nil else { return }
+        let above = topGapAboveKeyboard()
+        if let above, abs(above - loggedTopGap) > 0.5 {
+            loggedTopGap = above
+            SlipLog.write(String(format: "TOPGAP above=%.1f view=%.1f", above, view.bounds.height))
+        }
+        guard let above else { return } // 못 재면 기본값 그대로
+        let gap = min(max(above, 0), 24)
+        guard abs(gap - barGap) > 1 else { return }
+        let delta = gap - barGap
+        barGap = gap
+        keyStack.setCustomSpacing(gap, after: barView)
+        keysHeight += delta
+        contentHeight?.constant += delta
+    }
     private static let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3, barHeight: CGFloat = 36, clipped: CGFloat = 11 / 3
     /// On a full-width iPad keyboard, heights, margins and type are this much bigger (widths follow
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
@@ -204,6 +243,9 @@ final class KeyboardViewController: UIInputViewController {
         let bar = UIStackView(arrangedSubviews: [translate, candidates, ai])
         bar.spacing = 6
         bar.alignment = .center
+        // 번역 아이콘·✦ 가 화면 가장자리에 너무 붙지 않게 양옆으로 조금 안쪽
+        bar.isLayoutMarginsRelativeArrangement = true
+        bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 6 * Self.scale, bottom: 0, trailing: 6 * Self.scale)
         NSLayoutConstraint.activate([
             translate.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
             translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
@@ -247,7 +289,8 @@ final class KeyboardViewController: UIInputViewController {
         stack.spacing = rowGap
         // 막대 아래 간격: iOS 26 키보드는 막대 위에 유리판 여백(약 17pt)이 늘 있어서, 아이콘이 키에
         // 붙어 보였다 (위 20pt, 아래 3pt). 아래에도 그만큼 비워 막대가 가운데 오게 한다.
-        stack.setCustomSpacing(Self.barGap * Self.scale, after: bar)
+        stack.setCustomSpacing(barGap, after: bar)
+        barView = bar
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
@@ -271,7 +314,7 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = (Self.barHeight + Self.barGap + keyHeight * 4 - Self.clipped) * Self.scale + rowGap * 3 + shape.bottom
+        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom
         contentHeight?.isActive = false
         keysHeight = total
         let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
@@ -1364,6 +1407,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         updateOffsets()
+        fitBarGap()
     }
 
     // MARK: - Candidates
