@@ -119,7 +119,7 @@ struct TLKeyboardPage: View {
             Section {
                 Toggle("주변 키 후보", isOn: $preferences.nearbyKeys)
                 Toggle("내 터치에 맞추기", isOn: $preferences.adaptToTouch)
-                Toggle("위로 쓸어 기호 입력", isOn: $preferences.swipeSymbols)
+                Toggle("위로 쓸어 영문 입력 (ㅂ → q)", isOn: $preferences.swipeSymbols)
                 NavigationLink("엄지 터치 지도") { TLTouchMapView() }
                 NavigationLink("문장 10개로 맞추기") { TLCalibrationPage() }
                 NavigationLink("오타 기록") { TLSlipLogView() }

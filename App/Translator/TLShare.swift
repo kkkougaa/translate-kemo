@@ -19,6 +19,20 @@ enum TLShare {
         }
     }
 
+    /// 캐릭터 얼굴을 키보드도 쓰게 앱 그룹에 작은 PNG 로 (없으면 지운다)
+    @MainActor static func writeAvatar() {
+        guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("tl-avatar.png") else { return }
+        guard let im = TLAvatar.shared.image else { try? FileManager.default.removeItem(at: url); return }
+        let side: CGFloat = 96
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
+            im.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        try? small.pngData()?.write(to: url)
+    }
+
     static func setLastTarget(_ lang: String) {
         UserDefaults.standard.set(lang, forKey: "tl.last_tgt")
         publish()
@@ -37,6 +51,14 @@ enum TLShare {
             dict["glossary_" + l] = Glossary.serialize(s.glossary(l))
             dict["banned_" + l] = s.banned(l)
         }
+        // 키보드 AI 창의 말투 칩: 앱에 등록한 말투 (캐릭터 말투는 이름과 캐릭터 프롬프트로)
+        let tones: [[String: String]] = s.tones.map { t in
+            t.id == "character" || t.prompt == "USE_CHAR_PROMPT"
+                ? ["name": TLPrompt.characterToneName(s.charName), "prompt": s.charPrompt, "char": "1"]
+                : ["name": t.name, "prompt": t.prompt]
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: tones) { dict["kb_tones"] = String(data: data, encoding: .utf8) }
+        writeAvatar()
         if let g = UserDefaults(suiteName: group) {
             for (k, v) in dict {
                 if k == "thinking" { g.set(v == "1", forKey: "tl.thinking") } else { g.set(v, forKey: "tl." + k) }

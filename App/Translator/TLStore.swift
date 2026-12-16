@@ -21,7 +21,7 @@ final class TLStore: ObservableObject {
     @Published var thinking: Bool { didSet { d.set(thinking, forKey: k("thinking")); TLShare.publish() } }
     @Published var priority: Bool { didSet { d.set(priority ? "1" : "0", forKey: k("gemini_priority")) } }
     @Published var autoDetect: Bool { didSet { d.set(autoDetect ? "1" : "0", forKey: k("auto_detect")) } }
-    @Published var charName: String { didSet { d.set(charName, forKey: k("char_name")); _tones = nil } }
+    @Published var charName: String { didSet { d.set(charName, forKey: k("char_name")); _tones = nil; TLShare.publish() } }
     /// 캐릭터 X 계정 — 프로필 사진을 얼굴로 쓴다 (@ 없이)
     @Published var charX: String {
         didSet { d.set(charX.trimmed.replacingOccurrences(of: "@", with: ""), forKey: k("char_x")); TLAvatar.shared.refresh() }
@@ -203,8 +203,9 @@ final class TLStore: ObservableObject {
         if let data = try? JSONEncoder().encode(list) { d.set(String(data: data, encoding: .utf8), forKey: k("custom_tones")) }
         _tones = nil
         bump()
+        TLShare.publish()
     }
-    func resetTones() { d.removeObject(forKey: k("custom_tones")); _tones = nil; bump() }
+    func resetTones() { d.removeObject(forKey: k("custom_tones")); _tones = nil; bump(); TLShare.publish() }
 
     // MARK: 피드백 칩 (결과 언어별)
 

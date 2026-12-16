@@ -37,6 +37,8 @@ final class KeyboardViewController: UIInputViewController {
     private var pendingCorrection: (word: String, fix: String, suppress: Bool)?
     /// 바로 앞에 끝낸 단어: 키, 나온 언어, 그 앞 글, 시각 (지우고 똑같이 다시 쳤는지 보려고)
     private var lastTyped: (keys: String, language: Language?, prefix: String, at: CFTimeInterval)?
+    /// 마지막으로 ⌫ 를 누른 때 (칸이 빈 게 보내서인지 우리가 지워서인지 가린다)
+    private var lastDeleteAt: CFTimeInterval = 0
     /// 다시 쳐서 언어를 바꿔 기억한 단어: ⌫ 바로 누르면 원래대로 + 기억 지우기
     private var pendingFlip: (keys: String, word: String, fix: String, from: Language, to: Language)?
     private weak var numbersKey: UIButton?
@@ -577,8 +579,10 @@ final class KeyboardViewController: UIInputViewController {
     /// The cursor moved away from the word being composed: it stays as typed, the next key
     /// starts a new word there (like azooKey, which ends the composition on a cursor jump).
     private func documentChanged() {
-        // 칸이 비었다 (채팅 앱에서 보냄): 방금 친 단어 기억 (재입력 학습·되돌리기) 도 끝
-        if client.sink == nil, !textDocumentProxy.hasText, (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty {
+        // 칸이 비었다 (채팅 앱에서 보냄): 방금 친 단어 기억 (재입력 학습·되돌리기) 도 끝.
+        // 우리 ⌫ 로 비운 건 빼고: 칸에 그 단어 하나뿐이면 지우는 순간 비어서, 다시 쳐도 재입력으로 못 알아봤다
+        if client.sink == nil, CACurrentMediaTime() - lastDeleteAt > 1.5,
+           !textDocumentProxy.hasText, (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty {
             lastTyped = nil
             pendingFlip = nil
             translated = nil
@@ -743,6 +747,8 @@ final class KeyboardViewController: UIInputViewController {
                 }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
             }
             if title == "⌫" { repeatWhileHeld(button) }
+            // 글자 키를 꾹 누르면 연속 입력 (ㅋㅋㅋㅋ). 위로 밀었으면 (영어) 반복 안 함
+            if let letter, letter.isLetter { repeatLetterWhileHeld(button, title: title) }
         }
         return button
     }
@@ -839,6 +845,26 @@ final class KeyboardViewController: UIInputViewController {
         button.addAction(UIAction { [unowned self] _ in repeating?.cancel(); repeating = nil }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
     }
 
+    /// 글자 키 꾹: 0.45초 뒤부터 0.09초마다 같은 글자 (ㅋ 를 누르고 있으면 ㅋㅋㅋㅋ)
+    private func repeatLetterWhileHeld(_ button: UIButton, title: String) {
+        let id = ObjectIdentifier(button)
+        button.addAction(UIAction { [unowned self] _ in
+            repeating?.cancel()
+            repeating = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                while !Task.isCancelled {
+                    guard let self, downAt[id] != nil, !gestured.contains(id), !numbers else { return }
+                    feedback(title)
+                    tap(title, touch: nil)
+                    lastInput = nil
+                    try? await Task.sleep(nanoseconds: 90_000_000)
+                }
+            }
+        }, for: .touchDown)
+        button.addAction(UIAction { [unowned self] _ in repeating?.cancel(); repeating = nil },
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+    }
+
     // MARK: - Swipes
 
     private static let hintTag = 77
@@ -926,7 +952,11 @@ final class KeyboardViewController: UIInputViewController {
               let letter = letterKeys.first(where: { $0.button === button })?.letter else { return }
         gestured.insert(id)
         // only while its letter is the last thing typed (no other finger, no repeat delete since)
-        guard lastInput == id, let before = keysBefore[id], let symbol = Self.symbols[letter] else { return }
+        // 위로 밀면 그 키의 영문 글자 (ㅂ → q, Shift 면 Q) 가 그대로 들어간다 (예전엔 숫자·기호)
+        let english = Character(shifted ? letter.uppercased() : String(letter))
+        guard lastInput == id, let before = keysBefore[id] else { return }
+        let symbol = english
+        repeating?.cancel(); repeating = nil
         replaceLastKey(before: before, symbol: symbol)
         if popupKey === button { popup.text = String(symbol) }
     }
@@ -996,6 +1026,7 @@ final class KeyboardViewController: UIInputViewController {
     func tap(_ title: String, touch: CGPoint? = nil) {
         calibrate(title, touch: touch)
         clipTools = false
+        if title == "⌫" { lastDeleteAt = CACurrentMediaTime() }
         if title != "⌫" { translated = nil } // 번역을 바꿔 넣은 바로 다음 ⌫ 만 되돌린다
         // Field timing: the whole key path (touch correction, autocorrect, compose, host writes),
         // logged to the slip log when it stalls on the main thread — only the key kind, never the
@@ -1243,6 +1274,14 @@ final class KeyboardViewController: UIInputViewController {
         lastTyped = (keys, language, prefix, CACurrentMediaTime())
         if let last, last.keys == keys, last.language == language, last.prefix == prefix,
            CACurrentMediaTime() - last.at < 120, flipRetyped(word: word, keys: keys, from: language) { return }
+        // 지우고 같은 키를 한あA 로 언어를 바꿔 다시 쳤다 (dkssud → 지우고 → 한국어로 안녕): 그 키는 이 언어로 기억
+        if let last, last.keys == keys, last.prefix == prefix, CACurrentMediaTime() - last.at < 120,
+           let language, let before = last.language, before != language, Self.preferences?.autocorrect != false,
+           keys.count >= 2, keys.allSatisfy({ $0.isASCII && $0.isLetter }) {
+            session.engine.learn(keys, as: language, engineChoice: before)
+            session.engine.learn(keys, as: language, engineChoice: before)
+            SlipLog.write("LANG-LEARN \(keys) → \(word)")
+        }
         // Taken back and retyped with a key or two different: this person's correction, remembered.
         if personalFixable, PersonalFixes.isCorrection(longest: retypedFrom, final: session.keys) {
             let n = PersonalFixes.record(wrong: retypedFrom, right: session.keys)

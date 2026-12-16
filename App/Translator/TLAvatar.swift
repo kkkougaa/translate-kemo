@@ -24,7 +24,7 @@ final class TLAvatar: ObservableObject {
         guard key != loadedFor else { return }
         loadedFor = key
         task?.cancel()
-        if let data = Self.dataFromURL(s.customIcon), let im = UIImage(data: data) { image = im; return }
+        if let data = Self.dataFromURL(s.customIcon), let im = UIImage(data: data) { image = im; TLShare.publish(); return }
         let x = s.charX.trimmed
         guard !x.isEmpty, let url = URL(string: "https://unavatar.io/twitter/" + (x.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? x)) else {
             image = nil; return
@@ -45,6 +45,7 @@ final class TLAvatar: ObservableObject {
             if let cache { try? d.write(to: cache) }
             UserDefaults.standard.set(x, forKey: cacheKey)
             self?.image = im
+            TLShare.publish() // 키보드 AI 창의 캐릭터 말투 칩 얼굴
         }
     }
 
