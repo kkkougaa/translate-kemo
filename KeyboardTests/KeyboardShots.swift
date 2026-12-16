@@ -7,7 +7,7 @@ import UIKit
 final class KeyboardShots: XCTestCase {
     private func render(_ name: String, dark: Bool = false, typing: String? = nil) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 290))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 237))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
         window.rootViewController = keyboard
@@ -36,6 +36,7 @@ final class KeyboardShots: XCTestCase {
         _ = try render("1-light")
         _ = try render("2-dark", dark: true)
         _ = try render("3-typing", typing: "dkssud")
+        _ = try render("4-typing-dark", dark: true, typing: "rkatkgkqslek")
     }
 
     /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).

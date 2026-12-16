@@ -40,7 +40,7 @@ on:
 jobs:
   build:
     if: github.event_name != 'workflow_dispatch'
-    # 키보드 엔진(iikb)이 Xcode 26 후반 컴파일러가 필요하다 — macos-15 러너엔 26.3 까지만 있다
+    # 최신 Xcode(26.6) — macos-15 러너엔 26.3 까지만 있다
     runs-on: macos-26
     permissions:
       contents: write

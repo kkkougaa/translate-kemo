@@ -33,6 +33,8 @@ final class KeyboardViewController: UIInputViewController {
     private weak var shiftKey: UIButton?
     private var letterKeys: [(button: UIButton, letter: Character)] = []
     private let candidateRow = UIStackView()
+    /// 추천이 세 개 이하일 때 막대 폭을 세 칸으로 고르게 나눈다 (일본어 한자 후보처럼 많으면 옆으로 넘김)
+    private var candidateRowFills: NSLayoutConstraint?
     /// Key sizes, activated once the keys are in the view (they're relative to its width).
     private var keyConstraints: [NSLayoutConstraint] = []
     private var keyButtons: [UIButton] = []
@@ -181,6 +183,7 @@ final class KeyboardViewController: UIInputViewController {
             candidateRow.bottomAnchor.constraint(equalTo: candidates.contentLayoutGuide.bottomAnchor),
             candidateRow.heightAnchor.constraint(equalTo: candidates.frameLayoutGuide.heightAnchor),
         ])
+        candidateRowFills = candidateRow.widthAnchor.constraint(equalTo: candidates.frameLayoutGuide.widthAnchor)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -350,20 +353,20 @@ final class KeyboardViewController: UIInputViewController {
         ]
         if let letter, letter.isLetter {
             letterKeys.append((button, letter))
-            // its swipe-up symbol in the corner (hidden in 123 mode and with swiping off)
+            // translate-kemo: 모서리엔 영문 글자 (영어·일본어 로마자도 이 자판으로 친다). 가운데는 자모 (label)
             let hint = UILabel()
             hint.tag = Self.hintTag
-            hint.text = Self.symbols[letter].map(String.init)
-            hint.font = Self.font(9)
+            hint.font = Self.font(10)
             hint.textColor = .secondaryLabel
             hint.isUserInteractionEnabled = false
             hint.translatesAutoresizingMaskIntoConstraints = false
             button.addSubview(hint)
             NSLayoutConstraint.activate([hint.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
-                                         hint.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -3)])
+                                         hint.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4)])
             label(button, letter)
         } else {
-            button.configuration?.attributedTitle = Self.functionTitle(title, size: isCharacter ? 22 : 16)
+            button.configuration?.attributedTitle = Self.functionTitle(Self.faces[title] ?? title, size: isCharacter ? 22 : title == "한あA" ? 14 : 16)
+            if let symbol = Self.symbolNames[title] { setSymbol(button, symbol) }
         }
         if title == "한あA" { switchKey = button }
         if title == "⇧" { shiftKey = button }
@@ -548,27 +551,43 @@ final class KeyboardViewController: UIInputViewController {
         send(.printable(symbol))
     }
 
-    /// English letter with its 2-set jamo below, both the same size and weight: "q / ㅂ", shifted
-    /// "Q / ㅃ"; in 123 mode the symbol. 17 pt twice is what a 42 pt key holds.
+    /// translate-kemo: 아이폰 기본 두벌식 자판처럼 가운데에 자모 하나(시프트면 ㅃ·ㅒ), 왼쪽 위에 작은 영문
+    /// (영어·일본어 로마자도 같은 키로 친다). 123 모드에선 기호. 누를 때 풍선도 자모가 뜬다.
     private func label(_ button: UIButton, _ letter: Character) {
-        button.viewWithTag(Self.hintTag)?.isHidden = numbers || Self.preferences?.swipeSymbols == false
+        let hint = button.viewWithTag(Self.hintTag) as? UILabel
+        hint?.isHidden = numbers
+        hint?.text = shifted ? letter.uppercased() : String(letter)
+        button.configuration?.attributedSubtitle = nil
         if numbers {
             button.configuration?.attributedTitle = Self.functionTitle(String(symbol(letter)!), size: 22)
-            button.configuration?.attributedSubtitle = nil
             return
         }
-        let jamo = Self.jamo[letter].map { shifted ? ($0.1 ?? $0.0) : $0.0 } ?? ""
-        let font = UIFont.systemFont(ofSize: 17 * Self.scale, weight: .semibold)
-        button.configuration?.attributedTitle = AttributedString(shifted ? letter.uppercased() : String(letter), attributes: .init([.font: font]))
-        button.configuration?.attributedSubtitle = AttributedString(jamo, attributes: .init([.font: font]))
-        button.configuration?.titlePadding = 0
+        let jamo = Self.jamo[letter].map { shifted ? ($0.1 ?? $0.0) : $0.0 } ?? String(letter)
+        button.configuration?.attributedTitle = AttributedString(jamo, attributes: .init([.font: UIFont.systemFont(ofSize: 23 * Self.scale)]))
+    }
+
+    /// 기본 키보드에 쓰인 글자 (영문 키 이름 → 보이는 글)
+    private static let faces = ["space": "스페이스", "⇧": "", "⌫": ""]
+    /// 기본 키보드처럼 SF Symbols 로 그리는 키
+    private static let symbolNames = ["⇧": "shift", "⌫": "delete.left"]
+
+    private func setSymbol(_ button: UIButton, _ name: String) {
+        button.configuration?.attributedTitle = nil
+        button.configuration?.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .regular))
     }
 
     /// Relabel the letter keys and the shift key after the symbol mode or page changed. In 123 mode
     /// the shift key is the page switch: #+= on the first page, 123 on the second; a letter otherwise.
     private func updateSymbolKeys() {
         letterKeys.forEach { label($0.button, $0.letter) }
-        shiftKey?.configuration?.attributedTitle = Self.functionTitle(numbers ? (secondSymbols ? "123" : "#+=") : "⇧", size: 16)
+        if let shiftKey {
+            if numbers {
+                shiftKey.configuration?.image = nil
+                shiftKey.configuration?.attributedTitle = Self.functionTitle(secondSymbols ? "123" : "#+=", size: 16)
+            } else {
+                setSymbol(shiftKey, shifted ? "shift.fill" : "shift")
+            }
+        }
     }
 
     // MARK: - Keys
@@ -1046,7 +1065,11 @@ final class KeyboardViewController: UIInputViewController {
         guard now != shown || candidateRow.arrangedSubviews.count != now.count else { return }
         shown = now
         candidateRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (index, entry) in entries.enumerated() { addButton(entry.text, selected: entry.selected, index: index) }
+        let slots = entries.count <= 3
+        candidateRow.distribution = slots ? .fillEqually : .fill
+        candidateRow.spacing = slots ? 0 : 4
+        candidateRowFills?.isActive = slots && !entries.isEmpty
+        for (index, entry) in entries.enumerated() { addButton(entry.text, selected: entry.selected, index: index, divider: slots && index > 0) }
         (candidateRow.superview as? UIScrollView)?.contentOffset = .zero
     }
 
@@ -1085,12 +1108,29 @@ final class KeyboardViewController: UIInputViewController {
         entries.append((text, selected, action))
     }
 
-    private func addButton(_ text: String, selected: Bool, index: Int) {
+    private func addButton(_ text: String, selected: Bool, index: Int, divider: Bool = false) {
+        // 기본 키보드: 17pt, 가운데 정렬, 고른 칸은 키 색 둥근 바탕 (검은 바탕 아님)
         var config = selected ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
-        config.attributedTitle = AttributedString(text, attributes: .init([.font: Self.font(20)]))
-        config.baseForegroundColor = selected ? .systemBackground : .label
-        config.baseBackgroundColor = .label
+        config.attributedTitle = AttributedString(text, attributes: .init([.font: Self.font(17)]))
+        config.baseForegroundColor = .label
+        config.baseBackgroundColor = Self.keyColor
+        config.background.cornerRadius = 8
+        config.titleLineBreakMode = .byTruncatingMiddle
+        config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
         let button = UIButton(configuration: config)
+        if divider {
+            let line = UIView()
+            line.backgroundColor = .separator
+            line.isUserInteractionEnabled = false
+            line.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(line)
+            NSLayoutConstraint.activate([
+                line.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                line.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                line.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                line.heightAnchor.constraint(equalTo: button.heightAnchor, multiplier: 0.5),
+            ])
+        }
         button.addAction(UIAction { [unowned self] _ in
             guard pendingCandidates == nil else { return flushCandidates() }
             actions[index]()
