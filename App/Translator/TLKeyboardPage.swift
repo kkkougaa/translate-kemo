@@ -140,7 +140,7 @@ struct TLKeyboardPage: View {
             }
 
             Section {
-                Toggle("Return은 입력 중인 단어만 확정", isOn: $preferences.returnConfirmsOnly)
+                Toggle("한국어·영어도 엔터는 단어 확정만 (두 번 눌러 보내기)", isOn: $preferences.returnConfirmsOnly)
                 Toggle("일본어 뒤 숫자를 전각으로 (１２３)", isOn: $preferences.fullWidthDigits)
                 Toggle("일본어 뒤 스페이스를 전각으로", isOn: $preferences.fullWidthSpace)
                 Toggle("일본어 라이브 변환", isOn: $preferences.liveConversion)

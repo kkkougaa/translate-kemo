@@ -19,7 +19,8 @@ struct LanguagePreferences: Equatable {
 
     /// Seamtype's input options (its settings.json keys and defaults), applied to the keyboard.
     /// Live conversion is off by default here: the bar shows the kanji candidates instead.
-    var returnConfirmsOnly = true
+    /// 켜면 한국어·영어도 엔터가 치던 단어 확정만 한다 (일본어는 늘 그렇다). 기본은 꺼서 엔터 한 번에 보내기·검색
+    var returnConfirmsOnly = false
     var fullWidthDigits = false
     var fullWidthSpace = false
     var liveConversion = false
@@ -57,7 +58,7 @@ struct LanguagePreferences: Equatable {
     /// 영어·일본어로 두 단어 넘게 이어 치면 키 가운데를 영문으로, 자모를 왼쪽 위로 바꾼다
     var latinFace = true
     private static let options: [(String, WritableKeyPath<Self, Bool>)] = [
-        ("returnConfirmsOnly", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
+        ("kbReturnConfirms", \.returnConfirmsOnly), ("fullWidthDigits", \.fullWidthDigits),
         ("fullWidthSpace", \.fullWidthSpace), ("liveConversion", \.liveConversion),
         ("suggestions", \.suggestions), ("autocorrect", \.autocorrect),
         ("touchCorrection", \.touchCorrection), ("nextWords", \.nextWords),
