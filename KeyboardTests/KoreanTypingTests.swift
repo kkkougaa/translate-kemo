@@ -25,6 +25,9 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(decide("hello"), "hello")
         XCTAssertEqual(decide("dr"), "dr")
         XCTAssertEqual(decide("github"), "github")
+        for word in ["re", "cc", "dad", "ad", "aw", "gf", "af", "tf", "gee", "sd", "de", "ok", "hi"] {
+            XCTAssertEqual(decide(word), word, word)
+        }
         XCTAssertEqual(decide("dkssud"), "안녕")
     }
 
