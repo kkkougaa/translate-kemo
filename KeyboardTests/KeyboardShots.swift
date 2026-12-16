@@ -1,0 +1,52 @@
+import XCTest
+import UIKit
+
+/// 키보드 화면을 PNG 로 남긴다 (아이폰 17 Pro 폭, 라이트·다크, 치는 중 추천 막대).
+/// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
+/// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
+final class KeyboardShots: XCTestCase {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil) throws -> KeyboardViewController {
+        let keyboard = KeyboardViewController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 290))
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
+        window.rootViewController = keyboard
+        window.makeKeyAndVisible()
+        keyboard.view.layoutIfNeeded()
+        if let typing {
+            for c in typing {
+                let key = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == String(c) }
+                key?.sendActions(for: .touchDown)
+                key?.sendActions(for: .touchUpInside)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            keyboard.view.layoutIfNeeded()
+        }
+        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { window.layer.render(in: $0.cgContext) }
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        return keyboard
+    }
+
+    func testShots() throws {
+        _ = try render("1-light")
+        _ = try render("2-dark", dark: true)
+        _ = try render("3-typing", typing: "dkssud")
+    }
+
+    /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).
+    func testGapsAreNotTransparent() throws {
+        let keyboard = try render("0-gaps")
+        var alpha: CGFloat = 0
+        (keyboard.view.backgroundColor ?? .clear).getWhite(nil, alpha: &alpha)
+        XCTAssertGreaterThan(alpha, 0, "완전히 투명한 배경은 iOS 가 터치를 키보드에 넘기지 않는다")
+    }
+}
+
+extension UIView {
+    var allSubviewsForShots: [UIView] { subviews + subviews.flatMap(\.allSubviewsForShots) }
+}

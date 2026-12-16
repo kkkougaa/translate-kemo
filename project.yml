@@ -8,9 +8,9 @@ options:
   createIntermediateGroups: true
   generateEmptyDirectories: true
 packages:
-  # 키보드 엔진 (iikb 에서 옮겨 옴). 키보드 확장만 쓴다
-  KeyboardModules:
-    path: Vendor/KeyboardModules
+  # 키보드 엔진 (KoEnJa 의 SeamtypeCore — 한·영·일 단어마다 판단, 일본어 한자 변환은 azooKey). 키보드 확장만 쓴다
+  SeamtypeCore:
+    path: Vendor/SeamtypeCore
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -169,21 +169,25 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"
 
-  # 키보드 확장 — iikb 엔진(누르는 위치 학습 + 자동 수정). 0단계는 영어 자판 그대로.
-  # 엔진이 iOS 26 이상이라 이 확장만 26 부터 (앱은 17 그대로, 낮은 기기에선 키보드만 안 보인다)
+  # 키보드 확장 — KoEnJa(MIT) 키보드를 가져와 고쳐 씀: QWERTY 한 자판에 두벌식·영어·일본어(로마자),
+  # 단어마다 언어를 알아본다. 라이선스: KeyboardExtension/LICENSE-KoEnJa.txt, THIRD_PARTY_NOTICES.txt
   TranslateKemoKeyboard:
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
     sources:
       - path: KeyboardExtension
+        excludes: ["*.txt"]
     dependencies:
-      - package: KeyboardModules
-        product: KeyboardCore
-      - package: KeyboardModules
-        product: KeyboardEnglish
-      - package: KeyboardModules
-        product: KeyboardUI
+      - package: SeamtypeCore
+    # 판단 엔진의 언어 모델(txt)과 azooKey 일본어 사전을 확장 안에 넣는다 (KoEnJa 와 같은 방식)
+    postBuildScripts:
+      - name: Copy language models
+        script: |
+          out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          cp "$SRCROOT"/Vendor/SeamtypeCore/Sources/SeamtypeCore/Data/*.txt "$out/"
+          rm -rf "$out/Dictionary"
+          cp -R "${BUILD_DIR%/Build/*}/SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/Dictionary" "$out/"
+        basedOnDependencyAnalysis: false
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -196,8 +200,8 @@ targets:
           NSExtensionAttributes:
             IsASCIICapable: true
             PrefersRightToLeft: false
-            PrimaryLanguage: en-US
-            # 번역 버튼이 Gemini 를 부르려면 '전체 접근 허용'이 필요하다
+            PrimaryLanguage: ko-KR
+            # 설정 공유·햅틱, 나중에 번역 버튼이 Gemini 를 부르려면 '전체 접근 허용'이 필요하다
             RequestsOpenAccess: true
     settings:
       base:
@@ -206,6 +210,22 @@ targets:
         CODE_SIGN_ENTITLEMENTS: KeyboardExtension/TranslateKemoKeyboard.entitlements
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+
+  # 키보드 화면 그림 (시뮬레이터). CI 의 screens 잡이 돌려서 PNG 를 로그에 남긴다
+  TranslateKemoKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: KeyboardTests
+      - path: KeyboardExtension
+        excludes: ["*.txt", "*.xcprivacy", "*.entitlements", "Info.plist"]
+    dependencies:
+      - package: SeamtypeCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kouga.kemotranslate.keyboardtests
         TARGETED_DEVICE_FAMILY: "1"
 
 schemes:
@@ -221,3 +241,10 @@ schemes:
       config: Debug
     archive:
       config: Release
+  # 키보드 화면 그림 (CI 의 screens 잡)
+  KeyboardShots:
+    build:
+      targets:
+        TranslateKemoKeyboardTests: [test]
+    test:
+      targets: [TranslateKemoKeyboardTests]

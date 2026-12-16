@@ -128,6 +128,42 @@ jobs:
           name: build-log
           path: build.log
 
+  # 키보드 화면 그림: 시뮬레이터에서 키보드를 그려 PNG 를 로그에 base64 로 찍는다 (맥 없이 화면 확인)
+  screens:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 최신 Xcode 선택
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: 프로젝트 생성
+        run: brew install xcodegen && xcodegen generate --spec project.yml
+
+      - name: 키보드 그리기
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; p=[x for x in c if x['name']=='iPhone 17 Pro']; print((p or c)[-1]['udid'])")
+          mkdir -p "$RUNNER_TEMP/shots"
+          TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/shots" xcodebuild test \
+            -project TranslateKemo.xcodeproj -scheme KeyboardShots \
+            -destination "id=$SIM" -derivedDataPath build 2>&1 | tee test.log | grep -E "error:|Test Case|failed|passed" | head -40
+
+      - name: 그림을 로그로
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/shots/*.png; do
+            [ -f "$f" ] || continue
+            echo "=====SHOT $(basename "$f")"
+            base64 -i "$f" | fold -w 4000
+            echo "=====END"
+          done
+
   testflight:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
