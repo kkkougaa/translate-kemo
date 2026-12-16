@@ -39,7 +39,12 @@ final class ProxyClient: TextClient {
         return body()
     }
     @inline(__always) private func xpc<T>(_ body: () -> T) -> T { Self.timed(body) }
-    private func contextBefore() -> String? { if let sink { return sink.text }; return xpc { proxy.documentContextBeforeInput } }
+    /// 채팅 앱이 보내고 칸을 비우면 iOS 는 앞 글을 "" 가 아니라 nil 로 준다: 글이 하나도 없으면 "" 로 본다
+    /// (nil 이면 치던 단어가 아직 있는 줄 알고 이어 써서, 보낸 글이 다음 입력에 남았다).
+    private func contextBefore() -> String? {
+        if let sink { return sink.text }
+        return xpc { proxy.documentContextBeforeInput ?? (proxy.hasText ? nil : "") }
+    }
     private func selected() -> String? { if sink != nil { return nil }; return xpc { proxy.selectedText } }
     private func insert(_ text: String) { if let sink { sink.text += text; return }; xpc { proxy.insertText(text) } }
     private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; xpc { proxy.deleteBackward() } }
