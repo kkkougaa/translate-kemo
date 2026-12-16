@@ -34,6 +34,7 @@ struct KeyShape: Equatable {
 
     /// Keys, pressed function keys and the keyboard behind them, tinted by `hue` (Android's values).
     func colors() -> (key: UIColor, pressed: UIColor, background: UIColor?) {
+        if let t = KeyTheme.current { return (KeyTheme.color(t.key), KeyTheme.color(t.pressed), KeyTheme.color(t.background)) }
         guard let hue else {
             return (UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.42, alpha: 1) : .white },
                     UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.27, alpha: 1) : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1) },
@@ -192,5 +193,40 @@ enum TouchCalibrationRun {
             }
         }
         return out.lowercased()
+    }
+}
+
+/// 키보드 테마: 바탕, 키, 눌린 키, 글자 색 묶음. "기본"은 시스템 키보드 색 (+ 키 색 슬라이더).
+/// 앱 그룹 "kbTheme" (id). 테마마다 밝은/어두운 모양이 정해져 있어서 패널·풍선도 그에 맞춘다.
+struct KeyTheme: Identifiable, Equatable {
+    let id: String, title: String
+    let background: UInt32, key: UInt32, pressed: UInt32, text: UInt32
+    let dark: Bool
+
+    static let key = "kbTheme"
+
+    static let all: [KeyTheme] = [
+        KeyTheme(id: "night", title: "밤하늘", background: 0x12172B, key: 0x2B3254, pressed: 0x1C2238, text: 0xFFFFFF, dark: true),
+        KeyTheme(id: "graphite", title: "먹색", background: 0x1A1A1C, key: 0x3A3A3D, pressed: 0x2A2A2D, text: 0xF2F2F2, dark: true),
+        KeyTheme(id: "kemo", title: "번역기", background: 0x0B3D33, key: 0x145A4B, pressed: 0x0E463B, text: 0xE8FFF8, dark: true),
+        KeyTheme(id: "wine", title: "와인", background: 0x2A0F1A, key: 0x4A1E2F, pressed: 0x361522, text: 0xFFE9F0, dark: true),
+        KeyTheme(id: "mint", title: "민트", background: 0xD9F2EA, key: 0xFFFFFF, pressed: 0xA6DBC9, text: 0x134E40, dark: false),
+        KeyTheme(id: "sakura", title: "벚꽃", background: 0xFBE1E9, key: 0xFFFFFF, pressed: 0xF2B3C6, text: 0x6B2440, dark: false),
+        KeyTheme(id: "lavender", title: "라벤더", background: 0xE7E1F7, key: 0xFFFFFF, pressed: 0xC8BAEB, text: 0x3D2C6B, dark: false),
+        KeyTheme(id: "lemon", title: "레몬", background: 0xFFF3C4, key: 0xFFFFFF, pressed: 0xF2DA78, text: 0x5A4A00, dark: false),
+        KeyTheme(id: "sky", title: "하늘", background: 0xDAEAFA, key: 0xFFFFFF, pressed: 0xA6C6EE, text: 0x173B66, dark: false),
+        KeyTheme(id: "coral", title: "코랄", background: 0xFFDFD3, key: 0xFFFFFF, pressed: 0xFFB197, text: 0x6B2A12, dark: false),
+        KeyTheme(id: "paper", title: "종이", background: 0xEFEAE0, key: 0xFBF8F2, pressed: 0xD8CFBD, text: 0x3B342A, dark: false),
+    ]
+
+    /// 고른 테마 (nil: 기본)
+    static var current: KeyTheme? {
+        let id = LanguagePreferences.defaults?.string(forKey: key)
+        return all.first { $0.id == id }
+    }
+
+    static func color(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }

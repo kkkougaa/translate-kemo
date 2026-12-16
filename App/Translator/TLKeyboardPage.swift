@@ -212,6 +212,19 @@ struct TLKeyboardShapePage: View {
             .background(Color(UIColor.systemGroupedBackground))
             Form {
                 Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            themeSwatch(nil)
+                            ForEach(KeyTheme.all) { themeSwatch($0) }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } header: {
+                    Text("테마")
+                } footer: {
+                    Text("기본은 아이폰 키보드 색이에요. 기본일 때만 아래 '키 색'으로 색을 입힐 수 있어요.")
+                }
+                Section {
                     ForEach(KeyShape.settings, id: \.key) { setting in
                         let (lo, hi, step) = setting.range
                         let value = shape[keyPath: setting.path]
@@ -253,6 +266,39 @@ struct TLKeyboardShapePage: View {
         .navigationTitle("키보드 모양")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focused = true } }
+    }
+
+    @AppStorage(KeyTheme.key, store: LanguagePreferences.defaults) private var themeID = ""
+
+    /// 테마 하나: 바탕 위에 키 세 개를 그린 작은 견본
+    @ViewBuilder private func themeSwatch(_ theme: KeyTheme?) -> some View {
+        let selected = themeID == (theme?.id ?? "")
+        Button {
+            themeID = theme?.id ?? ""
+            KeyboardLive.bump()
+            Haptics.light()
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(theme.map { Color(KeyTheme.color($0.background)) } ?? Color(UIColor.systemGray5))
+                    HStack(spacing: 3) {
+                        ForEach(["가", "A", "あ"], id: \.self) { ch in
+                            Text(ch).font(.tl(size: 12, weight: .medium))
+                                .foregroundStyle(theme.map { Color(KeyTheme.color($0.text)) } ?? .primary)
+                                .frame(width: 18, height: 24)
+                                .background(theme.map { Color(KeyTheme.color($0.key)) } ?? Color(UIColor.systemBackground),
+                                            in: RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+                }
+                .frame(width: 76, height: 48)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(selected ? Color.tlAccent : Color.secondary.opacity(0.2), lineWidth: selected ? 2.5 : 1))
+                Text(theme?.title ?? "기본").font(.tl(size: 12)).foregroundStyle(selected ? Color.tlAccent : .secondary)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private static let names = ["kbHeight": "키 높이", "kbBottom": "아래 여백", "kbGap": "키 간격", "kbRowGap": "줄 간격",

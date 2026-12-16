@@ -62,6 +62,10 @@ final class KeyboardViewController: UIInputViewController {
     /// Tinted by the app's color setting (KeyShape.colors), set as the keyboard comes up.
     static var keyColor = KeyShape().colors().key
     static var pressedKeyColor = KeyShape().colors().pressed
+    /// 테마의 글자 색 (기본: 시스템 글자 색)
+    static var textColor: UIColor = .label
+    static var hintColor: UIColor = .secondaryLabel
+    private var theme: KeyTheme?
     /// The shape set in the app, read as the keyboard comes up.
     private var shape = KeyShape()
 
@@ -287,6 +291,11 @@ final class KeyboardViewController: UIInputViewController {
             Self.fontScale = shape.fontScale
             let colors = shape.colors()
             (Self.keyColor, Self.pressedKeyColor) = (colors.key, colors.pressed)
+            theme = KeyTheme.current
+            Self.textColor = theme.map { KeyTheme.color($0.text) } ?? .label
+            Self.hintColor = Self.textColor.withAlphaComponent(theme == nil ? 1 : 0.55)
+            if theme == nil { Self.hintColor = .secondaryLabel }
+            applyAppearance()
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
             // 눈에 안 보일 만큼만 칠해 두면 틈의 터치도 KeyStack.hitTest 로 와서 가까운 키로 간다.
             view.backgroundColor = colors.background ?? UIColor(white: 0, alpha: 0.002)
@@ -306,7 +315,12 @@ final class KeyboardViewController: UIInputViewController {
         // killed) would carry into this field: "안녕하세요" then "The" came out 쏱.
         session.commitForNewContext(client: nil)
         session.activate(app: nil) // iOS doesn't tell a keyboard which app it's in
-        // Apps can ask for a dark keyboard even in light mode (password fields, dark UIs).
+        applyAppearance()
+    }
+
+    /// 밝게/어둡게: 테마가 정해 두면 그대로, 아니면 앱이 어두운 키보드를 원할 때 (비밀번호 칸, 어두운 화면)
+    private func applyAppearance() {
+        if let theme { view.overrideUserInterfaceStyle = theme.dark ? .dark : .light; return }
         view.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
     }
 
@@ -495,7 +509,7 @@ final class KeyboardViewController: UIInputViewController {
         let letter = title.count == 1 ? title.first! : nil
         let isCharacter = letter.map { !"⇧⌫".contains($0) } ?? false
         var config = UIButton.Configuration.filled()
-        config.baseForegroundColor = .label
+        config.baseForegroundColor = Self.textColor
         config.background.cornerRadius = shape.radius
         config.contentInsets = .zero
         config.titleAlignment = .center
@@ -517,7 +531,7 @@ final class KeyboardViewController: UIInputViewController {
             let hint = UILabel()
             hint.tag = Self.hintTag
             hint.font = Self.font(10)
-            hint.textColor = .secondaryLabel
+            hint.textColor = Self.hintColor
             hint.isUserInteractionEnabled = false
             hint.translatesAutoresizingMaskIntoConstraints = false
             button.addSubview(hint)
@@ -602,6 +616,7 @@ final class KeyboardViewController: UIInputViewController {
     private func showPopup(over key: UIButton) {
         popupKey = key
         popup.font = Self.font(32)
+        popup.textColor = Self.textColor
         let frame = key.convert(key.bounds, to: view)
         let width = frame.width + 16
         popup.text = key.configuration?.attributedTitle.map { String($0.characters) }
@@ -1479,7 +1494,7 @@ final class KeyboardViewController: UIInputViewController {
         // 기본 키보드: 17pt, 가운데 정렬, 고른 칸은 키 색 둥근 바탕 (검은 바탕 아님)
         var config = selected ? UIButton.Configuration.filled() : UIButton.Configuration.plain()
         config.attributedTitle = AttributedString(text, attributes: .init([.font: Self.font(17)]))
-        config.baseForegroundColor = .label
+        config.baseForegroundColor = Self.textColor
         config.baseBackgroundColor = Self.keyColor
         config.background.cornerRadius = 8
         config.titleLineBreakMode = .byTruncatingMiddle
@@ -1683,7 +1698,7 @@ final class KeyboardViewController: UIInputViewController {
         var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
         config.image = UIImage(systemName: "sparkle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .medium))
-        config.baseForegroundColor = .label // 흑백
+        config.baseForegroundColor = Self.textColor // 흑백 (테마 글자 색)
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { button in
             button.alpha = button.isHighlighted ? 0.5 : 1
