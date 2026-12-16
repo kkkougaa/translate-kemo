@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 /// 키보드 위에 붙는 패널 — 번역(공유 시트 카드 TLActionView 그대로)과 AI 맞춤법.
 /// 창이 따로 뜨는 느낌이 아니라 키보드 윗면에서 올라와 붙은 느낌: 위쪽만 둥글고, 아래는 추천 바에 딱 붙는다.
@@ -65,6 +68,8 @@ final class TLSpellModel: ObservableObject {
     private var settings = TLActionStore.load()
     /// 요청 칸에서 보낸 추가 요청 (다시 고칠 때 붙인다)
     private var request = ""
+    /// 이번에 쓴 엔진 ("애플" / "제미나이"), 창 머리에 작게
+    @Published private(set) var engineName = ""
     /// 고른 말투 칩 (앱에 등록한 말투): 맞춤법 대신 이 말투로 바꿔 쓴다
     @Published private(set) var tone: TLKeyboardTone?
 
@@ -105,7 +110,8 @@ final class TLSpellModel: ObservableObject {
         task?.cancel()
         let text = source
         guard !text.trimmed.isEmpty else { return }
-        guard settings.hasKey else { needKey = true; return }
+        let apple = TLSpellEngine.useApple && TLSpellEngine.appleReady
+        guard apple || settings.hasKey else { needKey = true; return }
         needKey = false
         busy = true; done = false; result = ""; error = ""
         let prompt = (tone.map { t in """
@@ -133,11 +139,30 @@ final class TLSpellModel: ObservableObject {
         if !settings.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(settings.effectiveModel) }
         let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
         let model = settings.effectiveModel, key = settings.apiKey.trimmed
+        let hasKey = settings.hasKey, temperature = tone == nil ? 0.1 : 0.6
+        engineName = apple ? "애플" : "제미나이"
         task = Task { [weak self] in
             do {
-                let full = try await Gemini.withRetry {
-                    try await Gemini.streamOnce(model: model, key: key, body: body, timeout: 25) { partial in
-                        self?.result = partial.trimmedStart
+                var full = ""
+                if apple {
+                    do {
+                        full = try await TLSpellEngine.appleStream(prompt, temperature: temperature) { partial in
+                            self?.result = partial.trimmedStart
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // 애플 AI 가 안 되면 (모델 준비 중, 키보드에서 막힘 등) 제미나이로
+                        guard hasKey else { throw error }
+                        self?.engineName = "제미나이"
+                        self?.result = ""
+                    }
+                }
+                if full.isEmpty {
+                    full = try await Gemini.withRetry {
+                        try await Gemini.streamOnce(model: model, key: key, body: body, timeout: 25) { partial in
+                            self?.result = partial.trimmedStart
+                        }
                     }
                 }
                 guard let self, !Task.isCancelled else { return }
@@ -200,6 +225,10 @@ struct TLSpellView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkle").font(.tl(size: 15, weight: .semibold))
                 Text(m.tone.map { $0.name } ?? "AI 맞춤법").font(.tl(size: 15, weight: .semibold)).lineLimit(1)
+                if !m.engineName.isEmpty {
+                    Text(m.engineName).font(.tl(size: 11)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Color.taFill, in: Capsule())
+                }
                 if m.busy { ProgressView().controlSize(.small).padding(.leading, 2) }
                 Spacer()
                 if let toast = m.toast { Text(toast).font(.tl(size: 13)).foregroundStyle(Color.taAccent) }
@@ -422,5 +451,39 @@ struct TLKeyboardTone: Identifiable, Hashable {
         guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
             .appendingPathComponent("tl-avatar.png"), let data = try? Data(contentsOf: url) else { return nil }
         return UIImage(data: data)
+    }
+}
+
+// MARK: 맞춤법 엔진
+
+/// AI 창의 엔진: 애플 온디바이스 (무료·오프라인, Apple Intelligence 필요) 또는 제미나이.
+/// 앱 설정 "kbSpellEngine" ("apple" 기본 / "gemini"). 애플이 안 되면 제미나이로 넘어간다.
+enum TLSpellEngine {
+    static let key = "kbSpellEngine"
+    static var useApple: Bool { LanguagePreferences.defaults?.string(forKey: key) != "gemini" }
+
+    static var appleReady: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26, *) { return SystemLanguageModel.default.isAvailable }
+        #endif
+        return false
+    }
+
+    /// 애플 모델로 한 번: 받는 대로 partial 에 넘기고 다 받은 글을 돌려준다
+    @MainActor
+    static func appleStream(_ prompt: String, temperature: Double, partial: @escaping (String) -> Void) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26, *) {
+            let session = LanguageModelSession()
+            var last = ""
+            for try await snapshot in session.streamResponse(to: prompt, options: GenerationOptions(temperature: temperature)) {
+                try Task.checkCancellation()
+                last = snapshot.content
+                partial(last)
+            }
+            return last
+        }
+        #endif
+        throw NSError(domain: "TLSpellEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "이 기기에선 애플 AI 를 쓸 수 없어요"])
     }
 }

@@ -504,6 +504,7 @@ final class KeyboardViewController: UIInputViewController {
         liveStamp = stamp
         loadCalibration()
         calibration = TouchCalibration() // 앱에서 학습을 지웠을 수 있다
+        for keys in LearnLog.takeForget() { session.engine.forget(keys) } // 앱의 학습 기록에서 지운 단어
         if var p = Self.preferences {
             let n = LanguagePreferences.load()
             (p.hints, p.popup, p.doubleSpacePeriod, p.translateButton) = (n.hints, n.popup, n.doubleSpacePeriod, n.translateButton)
@@ -1126,6 +1127,12 @@ final class KeyboardViewController: UIInputViewController {
         }
         let before = session.keys
         send(key, touch: touch)
+        // 변환 버튼으로 바꾼 게 학습됐으면 (rladPwns → 김예준) 학습 기록에도
+        if case .cycle = key, let learned = session.learned, !sensitive {
+            let keys = before.isEmpty ? (lastTyped?.keys ?? "") : before
+            SlipLog.write("LEARN \(keys) → \(learned.text)")
+            LearnLog.add(keys: keys, text: learned.text, language: "\(learned.language)")
+        }
         if backFromNumbers {
             backFromNumbers = false
             setNumbers(false)
@@ -1281,6 +1288,7 @@ final class KeyboardViewController: UIInputViewController {
             session.engine.learn(keys, as: language, engineChoice: before)
             session.engine.learn(keys, as: language, engineChoice: before)
             SlipLog.write("LANG-LEARN \(keys) → \(word)")
+            LearnLog.add(keys: keys, text: word, language: "\(language)")
         }
         // Taken back and retyped with a key or two different: this person's correction, remembered.
         if personalFixable, PersonalFixes.isCorrection(longest: retypedFrom, final: session.keys) {
@@ -1349,6 +1357,7 @@ final class KeyboardViewController: UIInputViewController {
         pendingFlip = (keys, word, text, from ?? .english, to)
         TraceLog.write("RETYPE-LANG \(word) → \(text)")
         SlipLog.write("LANG \(word) → \(text)")
+        LearnLog.add(keys: keys, text: text, language: "\(to)")
         lastTyped = nil
         return true
     }
@@ -1362,6 +1371,7 @@ final class KeyboardViewController: UIInputViewController {
         textDocumentProxy.insertText(f.word + tail)
         session.engine.learn(f.keys, as: f.from, engineChoice: f.to)
         SlipLog.write("LANG-UNDO \(f.fix) → \(f.word)")
+        LearnLog.drop(f.keys)
         return true
     }
 

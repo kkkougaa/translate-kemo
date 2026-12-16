@@ -15,6 +15,7 @@ struct TLKeyboardPage: View {
     @AppStorage(KeyHaptics.styleKey, store: LanguagePreferences.defaults) private var hapticStyle = KeyHaptics.Style.tap.rawValue
     @AppStorage(KeyFeedback.hintStyleKey, store: LanguagePreferences.defaults) private var hintStyle = 1
     @AppStorage(KeyFeedback.correctionKey, store: LanguagePreferences.defaults) private var correction = 1
+    @AppStorage("kbSpellEngine", store: LanguagePreferences.defaults) private var spellEngine = "apple"
     @State private var hapticPreview = KeyHaptics()
 
     var body: some View {
@@ -46,6 +47,12 @@ struct TLKeyboardPage: View {
             Section {
                 Toggle("추천 바에 번역 버튼", isOn: $preferences.translateButton)
                 Toggle("추천 바에 AI 버튼 (맞춤법)", isOn: $preferences.aiButton)
+                if preferences.aiButton {
+                    Picker("AI 맞춤법 엔진", selection: $spellEngine) {
+                        Text("애플 (오프라인·무료)").tag("apple")
+                        Text("제미나이").tag("gemini")
+                    }
+                }
                 Toggle("번역·AI 창을 키 위로 올려 띄우기", isOn: $preferences.panelAbove)
                 Toggle("키보드 바탕색 고정 (앱마다 안 바뀌게)", isOn: $preferences.solidBackground)
                 Toggle("공식 키보드 다녀온 뒤 위 여백 줄이기 (실험)", isOn: $preferences.heightNudge)
@@ -69,7 +76,8 @@ struct TLKeyboardPage: View {
             } header: {
                 Text("키보드")
             } footer: {
-                Text("번역 버튼: 글을 골라서 누르면 고른 글만, 그냥 누르면 입력칸 글 전체를 번역해요. 바꿔 넣은 바로 뒤에 ⌫ 를 누르면 원래 글로 돌아와요.\n"
+                Text("AI 맞춤법 엔진: 애플은 폰 안에서 돌아서 무료·오프라인이에요 (Apple Intelligence 를 켜야 해요). 안 되면 알아서 제미나이로 넘어가요.\n"
+                     + "번역 버튼: 글을 골라서 누르면 고른 글만, 그냥 누르면 입력칸 글 전체를 번역해요. 바꿔 넣은 바로 뒤에 ⌫ 를 누르면 원래 글로 돌아와요.\n"
                      + "번역 아이콘을 꾹 누르거나 빈 추천 바를 오른쪽으로 밀면 붙여넣기·기록 아이콘이 나와요.\n"
                      + "온점 키를 끄면 그 자리만큼 스페이스가 넓어져요. 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음), ⌫ 를 누른 채 왼쪽으로 밀면 한 단어씩 지워요.")
             }
@@ -122,6 +130,7 @@ struct TLKeyboardPage: View {
                 Toggle("위로 쓸어 영문 입력 (ㅂ → q)", isOn: $preferences.swipeSymbols)
                 NavigationLink("엄지 터치 지도") { TLTouchMapView() }
                 NavigationLink("문장 10개로 맞추기") { TLCalibrationPage() }
+                NavigationLink("학습한 단어") { TLLearnedPage() }
                 NavigationLink("오타 기록") { TLSlipLogView() }
             } header: {
                 Text("오타 도움")
@@ -738,5 +747,109 @@ struct TLSymbolLayoutPage: View {
     private func save() {
         SymbolLayout.save(page, symbols[page])
         KeyboardLive.bump()
+    }
+}
+
+// MARK: 학습한 단어
+
+/// 키보드가 언어를 배운 단어 (변환 버튼, 지우고 다시 치기). 잘못 배운 건 밀어서 지우고, AI 로 한 번에 점검한다.
+struct TLLearnedPage: View {
+    @State private var words = LearnLog.load()
+    @State private var flagged: [String: String] = [:] // 키 → AI 가 본 문제
+    @State private var checking = false
+    @State private var message = ""
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    Task { await check() }
+                } label: {
+                    HStack {
+                        Label("AI 로 점검하기", systemImage: "sparkle")
+                        if checking { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(checking || words.isEmpty)
+                if !flagged.isEmpty {
+                    Button("이상한 것 \(flagged.count)개 모두 지우기", role: .destructive) {
+                        LearnLog.remove(Array(flagged.keys))
+                        flagged = [:]
+                        words = LearnLog.load()
+                        KeyboardLive.bump()
+                    }
+                }
+            } footer: {
+                Text(message.isEmpty ? "점검은 잘못 배운 것 같은 단어 (영어 단어를 한글로, 이름 같은 말을 엉뚱하게 등) 를 골라 표시만 해요. 지울지는 직접 정해요." : message)
+            }
+            Section {
+                if words.isEmpty {
+                    Text("아직 배운 단어가 없어요. 영어로 바뀐 걸 변환 버튼으로 바꾸거나, 지우고 다시 치면 여기에 쌓여요.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(words) { w in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(w.text).font(.tl(size: 17, weight: .medium))
+                            Spacer()
+                            Text(Self.languageName(w.language)).font(.tl(size: 12)).foregroundStyle(.secondary)
+                        }
+                        Text(w.keys).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                        if let why = flagged[w.keys] {
+                            Label(why, systemImage: "exclamationmark.triangle.fill")
+                                .font(.tl(size: 12)).foregroundStyle(.orange)
+                        }
+                    }
+                }
+                .onDelete { idx in
+                    LearnLog.remove(idx.map { words[$0].keys })
+                    idx.forEach { flagged[words[$0].keys] = nil }
+                    words = LearnLog.load()
+                    KeyboardLive.bump()
+                }
+            } header: {
+                Text("배운 단어 \(words.count)개")
+            } footer: {
+                Text("밀어서 지우면 키보드도 그 단어를 잊고 다시 알아서 정해요.")
+            }
+        }
+        .navigationTitle("학습한 단어")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { words = LearnLog.load() }
+    }
+
+    static func languageName(_ l: String) -> String {
+        ["korean": "한국어", "english": "영어", "japanese": "일본어", "mixed": "영어+조사"][l] ?? l
+    }
+
+    /// 배운 단어를 제미나이에 보내 이상한 것만 골라 받는다 ({"키": "이유"} JSON)
+    private func check() async {
+        let store = TLStore.shared
+        guard !store.apiKey.trimmed.isEmpty else { message = "설정에서 Gemini API 키를 먼저 넣어 주세요."; return }
+        checking = true
+        defer { checking = false }
+        let lines = words.prefix(200).map { "\($0.keys)\t\($0.text)\t\(Self.languageName($0.language))" }.joined(separator: "\n")
+        let prompt = """
+        한국어·영어·일본어를 섞어 쓰는 키보드가 사용자에게서 배운 단어 목록이다.
+        각 줄: 친 키(영문 자판 그대로) [탭] 키보드가 넣게 된 글 [탭] 언어.
+        사용자가 실수로 잘못 가르친 것 같은 줄만 골라라. 예: 흔한 영어 단어인데 한글로 배운 것, 뜻이 없는 글자 조합, 오타가 그대로 굳은 것.
+        이름·신조어·줄임말·인터넷 말투는 정상으로 본다. 애매하면 고르지 마라.
+        출력은 JSON 객체 하나만: {"친 키": "짧은 이유 (한국어)"}. 고를 게 없으면 {}.
+        목록:
+        \(lines)
+        """
+        var gen: [String: Any] = ["temperature": 0, "responseMimeType": "application/json"]
+        if !store.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(store.effectiveModel) }
+        let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
+        do {
+            let obj = try await Gemini.generate(model: store.effectiveModel, key: store.apiKey.trimmed, body: body, timeout: 40)
+            let text = Gemini.texts(obj)
+            let found = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String]) ?? [:]
+            let known = Set(words.map(\.keys))
+            flagged = found.filter { known.contains($0.key) }
+            message = flagged.isEmpty ? "다 괜찮아 보여요 👍" : "이상해 보이는 것 \(flagged.count)개를 표시했어요."
+        } catch {
+            message = "점검 실패: " + error.localizedDescription
+        }
     }
 }
