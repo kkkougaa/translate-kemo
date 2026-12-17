@@ -41,13 +41,20 @@ final class ProxyClient: TextClient {
     @inline(__always) private func xpc<T>(_ body: () -> T) -> T { Self.timed(body) }
     /// 채팅 앱이 보내고 칸을 비우면 iOS 는 앞 글을 "" 가 아니라 nil 로 준다: 글이 하나도 없으면 "" 로 본다
     /// (nil 이면 치던 단어가 아직 있는 줄 알고 이어 써서, 보낸 글이 다음 입력에 남았다).
+    /// 단, 방금 글을 넣은 직후엔 아니다: 빈 칸에 첫 글자를 넣은 바로 뒤엔 앱이 아직 못 따라와 nil·글 없음으로
+    /// 답할 때가 있어서, 그걸 "칸이 비었다" 로 보면 치던 글자가 확정돼 자모가 갈라졌다 (ㅇㅏㄴ).
     private func contextBefore() -> String? {
         if let sink { return sink.text }
-        return xpc { proxy.documentContextBeforeInput ?? (proxy.hasText ? nil : "") }
+        return xpc {
+            if let before = proxy.documentContextBeforeInput { return before }
+            return !proxy.hasText && CACurrentMediaTime() - lastWriteAt > 0.6 ? "" : nil
+        }
     }
+    /// 마지막으로 글을 넣거나 지운 때
+    private var lastWriteAt: CFTimeInterval = 0
     private func selected() -> String? { if sink != nil { return nil }; return xpc { proxy.selectedText } }
-    private func insert(_ text: String) { if let sink { sink.text += text; return }; xpc { proxy.insertText(text) } }
-    private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; xpc { proxy.deleteBackward() } }
+    private func insert(_ text: String) { if let sink { sink.text += text; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.insertText(text) } }
+    private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.deleteBackward() } }
 
     /// Committed text before the cursor.
     private var committed: String {
