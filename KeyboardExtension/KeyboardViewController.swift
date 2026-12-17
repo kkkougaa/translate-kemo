@@ -1347,7 +1347,9 @@ final class KeyboardViewController: UIInputViewController {
             && current?.autocorrect == nil && personalFix() == nil
             ? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
             : nil
-        if let fix = personalFix() ?? current?.autocorrect ?? twoSlips ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
+        // 배운 고침이라도 친 게 사전에 있는 말이면 스페이스로는 안 바꾼다 (후보 줄 맨 앞에만)
+        let learned = personalFix().flatMap { Suggestions.isRealWord(word, korean: heuristic.korean) ? nil : $0 }
+        if let fix = learned ?? current?.autocorrect ?? twoSlips ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
            !PersonalFixes.isVetoed(wrong: word, fix: fix) {
             TraceLog.write("AUTOCORRECT \(word) → \(fix)")
             if !sensitive { SlipLog.write("FIX \(word) → \(fix)") }

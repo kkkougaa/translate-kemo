@@ -1,7 +1,7 @@
 import Foundation
 
 /// The corrections this person makes, learned from their own retyping: a word taken back and
-/// retyped with one or two keys different, then committed (rlfk, ⌫⌫, la, Space → rlla) is a
+/// retyped as a slip of it (`isCorrection`), then committed (rkstk, ⌫⌫⌫, atk, Space → rkatk: 감사) is a
 /// pair wrong→right. From the third time, the right form is the fix Space puts in and the bar
 /// shows first, as a learned autocorrection (two could be a change of mind: cat → car). Keys (2-set for Korean), not text, so the fix
 /// follows the language. In the App Group ("personalFixes": lines wrong TAB right TAB count).
@@ -63,13 +63,53 @@ enum PersonalFixes {
 
     static func clearVetoes() { LanguagePreferences.defaults?.removeObject(forKey: vetoKey) }
 
-    /// Whether going from the longest form typed to the committed one is a correction: both at
-    /// least 3 keys, neither a prefix of the other (typing on, or an overshoot taken back), and
-    /// at most two edits apart (a slip or two, not another word).
+    /// Whether going from the longest form typed to the committed one is a slip fixed, not a change
+    /// of mind (그거 → 저거, cat → car): both at least 3 keys, neither a prefix of the other (typing
+    /// on, or an overshoot taken back), starting alike (the same key, a neighbor, or the first key
+    /// missed or one typed before it), and at most one slip for every four keys, where a neighbor
+    /// key, two keys swapped and a key doubled count half (keys, so 2-set Korean too: rkstk → rkatk, 감ㄴ사 → 감사).
     static func isCorrection(longest: String, final: String) -> Bool {
         guard longest.count >= 3, final.count >= 3, longest != final,
               !final.hasPrefix(longest), !longest.hasPrefix(final) else { return false }
-        return editDistance(longest, final) <= 2
+        let a = Array(longest.lowercased()), b = Array(final.lowercased())
+        let startsAlike = a[0] == b[0] || isNeighbor(a[0], b[0]) || a[1] == b[0] || a[0] == b[1]
+        guard startsAlike else { return false }
+        return slipCost(a, b) <= Double(max(a.count, b.count)) / 4
+    }
+
+    /// QWERTY rows: the keys for both English and 2-set Korean.
+    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map(Array.init)
+    private static let place: [Character: (row: Int, col: Double)] = {
+        var p: [Character: (Int, Double)] = [:]
+        for (r, row) in rows.enumerated() { for (c, k) in row.enumerated() { p[k] = (r, Double(c) + [0, 0.5, 1.5][r]) } }
+        return p
+    }()
+
+    /// Keys that touch on the keyboard (same row next to it, or the row above or below within a key).
+    static func isNeighbor(_ x: Character, _ y: Character) -> Bool {
+        guard x != y, let p = place[Character(x.lowercased())], let q = place[Character(y.lowercased())] else { return false }
+        return abs(p.row - q.row) <= 1 && abs(p.col - q.col) <= 1
+    }
+
+    /// Edit distance where a neighbor key, a swap of two next to each other and a doubled key cost
+    /// half, everything else one.
+    static func slipCost(_ a: [Character], _ b: [Character]) -> Double {
+        var d = [[Double]](repeating: [Double](repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = Double(i) }
+        for j in 0...b.count { d[0][j] = Double(j) }
+        guard !a.isEmpty, !b.isEmpty else { return d[a.count][b.count] }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                let sub = a[i - 1] == b[j - 1] ? 0 : isNeighbor(a[i - 1], b[j - 1]) ? 0.5 : 1
+                // a key too many: half if it doubles the one before it (rlla vs rlllla)
+                let extra = i >= 2 && a[i - 1] == a[i - 2] ? 0.5 : 1.0
+                let missing = j >= 2 && b[j - 1] == b[j - 2] ? 0.5 : 1.0
+                var v = min(d[i - 1][j] + extra, d[i][j - 1] + missing, d[i - 1][j - 1] + sub)
+                if i >= 2, j >= 2, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { v = min(v, d[i - 2][j - 2] + 0.5) }
+                d[i][j] = v
+            }
+        }
+        return d[a.count][b.count]
     }
 
     static func editDistance(_ a: String, _ b: String) -> Int {

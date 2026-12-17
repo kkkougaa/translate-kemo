@@ -153,6 +153,17 @@ struct Suggestions: Equatable {
     }
 
     /// 거의 안 쓰는 음절 (자막·말뭉치에 없다시피 한 것: 쟝, 뭥, 녀ㄹ 같은 손가락 실수에서 나오는 것)
+    /// 사전에 있는 낱말인가: 배운 고침도 이런 말이면 스페이스로 바꾸지 않고 후보로만 (예전 → 여전 처럼 둘 다 말인 것)
+    static func isRealWord(_ word: String, korean: KoreanModel?) -> Bool {
+        guard word.count >= 2 else { return false }
+        if word.unicodeScalars.contains(where: { (0xAC00...0xD7A3).contains($0.value) }) {
+            guard let korean else { return false }
+            return korean.isVocabularyWord(word) || korean.vocabularyCount(word) > 0 || hasKnownStem(word, korean)
+        }
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        return checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: "en_US").location == NSNotFound
+    }
+
     static func isOdd(_ syllable: Character, _ model: KoreanModel) -> Bool {
         !model.knowsSyllable(syllable) || model.syllableLogProbability(syllable) <= -10.5
     }
