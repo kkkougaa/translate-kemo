@@ -707,9 +707,9 @@ final class KeyboardViewController: UIInputViewController {
             // down before this one is up) dropped and reordered keys (안되었다 came in as 안뇠다).
             // ponytail: no slide-off to cancel.
             let down: () -> Void = { [unowned self, unowned button] in
+                feedback(title) // 진동이 먼저 (기록 쓰기가 늦어도 진동은 바로)
                 if let o = keyStack?.offset(of: button) { TraceLog.write(String(format: "TOUCH %@ %.1f %.1f lag=%.0fms", title, o.dx, o.dy,
                                                                                         (ProcessInfo.processInfo.systemUptime - (keyStack?.lastTouchTime ?? 0)) * 1000)) }
-                feedback(title)
                 let id = ObjectIdentifier(button)
                 downAt[id] = keyStack?.lastTouch ?? .zero
                 if title == "space" { cursorFrom = nil; return } // acts on release: dragged sideways, it moves the cursor

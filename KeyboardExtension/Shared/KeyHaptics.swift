@@ -43,7 +43,12 @@ final class KeyHaptics {
 
     private var engine: CHHapticEngine?
     private var running = false
-    private var players: [Kind: CHHapticPatternPlayer] = [:]
+    /// 종류마다 플레이어 몇 개를 돌려 쓴다: 한 플레이어를 끝나기 전에 또 틀면 진동이 빠질 때가 있었다 (연타)
+    private var players: [Kind: [CHHapticPatternPlayer]] = [:]
+    private var turn = 0
+    private static let poolSize = 4
+    /// 코어 햅틱이 실패할 때 이번 진동만이라도 내는 예비
+    private lazy var backup = UIImpactFeedbackGenerator(style: .rigid)
     private var impact: UIImpactFeedbackGenerator?
     private var selection: UISelectionFeedbackGenerator?
     private(set) var style: Style = .tap
@@ -64,11 +69,18 @@ final class KeyHaptics {
             // 쉬었다 친 첫 키의 진동이 엔진 켜는 사이 사라졌다). 멈췄으면 다음 재생 전에 다시 켠다.
             e.isAutoShutdownEnabled = false
             e.playsHapticsOnly = true
-            e.stoppedHandler = { [weak self] _ in DispatchQueue.main.async { self?.running = false } }
+            e.stoppedHandler = { [weak self] reason in
+                DispatchQueue.main.async {
+                    self?.running = false
+                    self?.players = [:]
+                    SlipLog.write("HAPTIC stop \(reason.rawValue)")
+                }
+            }
             e.resetHandler = { [weak self] in
                 DispatchQueue.main.async {
                     self?.players = [:]
                     self?.running = (try? self?.engine?.start()) != nil
+                    SlipLog.write("HAPTIC reset")
                 }
             }
             engine = e
@@ -95,25 +107,37 @@ final class KeyHaptics {
 
     func prepare() {
         if let engine, !running { running = (try? engine.start()) != nil }
-        if let engine { for kind in [Kind.letter, .function] where players[kind] == nil { players[kind] = try? engine.makePlayer(with: pattern(kind)) } }
+        if engine != nil { for kind in [Kind.letter, .function] { _ = pool(kind) } }
+        backup.prepare()
         impact?.prepare()
         selection?.prepare()
+    }
+
+    /// 이 종류의 플레이어들 (없으면 만든다)
+    private func pool(_ kind: Kind) -> [CHHapticPatternPlayer] {
+        if let list = players[kind], !list.isEmpty { return list }
+        guard let engine, let p = try? pattern(kind) else { return [] }
+        let list = (0..<Self.poolSize).compactMap { _ in try? engine.makePlayer(with: p) }
+        players[kind] = list
+        return list
     }
 
     func play(_ kind: Kind) {
         if let engine {
             if !running { running = (try? engine.start()) != nil }
+            turn &+= 1
+            let list = pool(kind)
             do {
-                if players[kind] == nil { players[kind] = try engine.makePlayer(with: pattern(kind)) }
-                try players[kind]?.start(atTime: CHHapticTimeImmediate)
+                guard !list.isEmpty else { throw CocoaError(.featureUnsupported) }
+                try list[turn % list.count].start(atTime: CHHapticTimeImmediate)
             } catch {
-                // 엔진이 몰래 멈췄으면 켜고 이번 진동도 한 번 더 (빠지지 않게)
+                // 엔진이 몰래 멈췄으면 켜고 다시. 그래도 안 되면 이번 진동은 예비로 (빠지지 않게)
                 players[kind] = nil
                 running = (try? engine.start()) != nil
-                if running, let player = try? engine.makePlayer(with: pattern(kind)) {
-                    players[kind] = player
-                    try? player.start(atTime: CHHapticTimeImmediate)
-                }
+                if running, let player = pool(kind).first, (try? player.start(atTime: CHHapticTimeImmediate)) != nil { return }
+                SlipLog.write("HAPTIC fail \(error.localizedDescription)")
+                backup.impactOccurred(intensity: 0.7)
+                backup.prepare()
             }
         } else if let impact {
             let base: Float = kind == .repeatDelete ? 0.55 : kind == .accent ? 1 : kind == .function ? 0.9 : 0.8
