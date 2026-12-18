@@ -2104,6 +2104,7 @@ final class KeyButton: UIButton {
 }
 
 final class KeyStack: UIStackView {
+    private static var lastNear: (line: String, at: CFTimeInterval) = ("", 0)
     var keys: [UIButton] = []
     /// How far from a key a touch in a gap still goes to it (bigger with the iPad's spacing).
     var reach: CGFloat = 12
@@ -2147,7 +2148,10 @@ final class KeyStack: UIStackView {
         else { return hit }
         if nearest !== hit {
             TraceLog.write("NEAR \(nearest.accessibilityLabel ?? "") (was \((hit as? UIButton)?.accessibilityLabel ?? "gap"))")
-            if !sensitive { SlipLog.write("NEAR \(nearest.accessibilityLabel ?? "") (was \((hit as? UIButton)?.accessibilityLabel ?? "gap"))") }
+            // iOS 가 한 터치에 hitTest 를 두 번 불러서 같은 줄이 두 번 찍혔다: 한 번만
+            let line = "NEAR \(nearest.accessibilityLabel ?? "") (was \((hit as? UIButton)?.accessibilityLabel ?? "gap"))"
+            if !sensitive, line != Self.lastNear.line || CACurrentMediaTime() - Self.lastNear.at > 0.05 { SlipLog.write(line) }
+            Self.lastNear = (line, CACurrentMediaTime())
         }
         return nearest
     }

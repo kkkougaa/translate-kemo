@@ -140,7 +140,7 @@ final class KeyHaptics {
                 backup.prepare()
             }
         } else if let impact {
-            let base: Float = kind == .repeatDelete ? 0.55 : kind == .accent ? 1 : kind == .function ? 0.9 : 0.8
+            let base: Float = kind == .repeatDelete ? 0.75 : kind == .accent ? 1 : kind == .function ? 0.85 : 0.8
             impact.impactOccurred(intensity: CGFloat(min(base * strength, 1)))
             impact.prepare()
         } else if let selection {
@@ -154,9 +154,10 @@ final class KeyHaptics {
     /// 짧은 톡: 세기(intensity)와 날카로움(sharpness). 임시 값이라 세기 슬라이더로 맞춘다.
     private func pattern(_ kind: Kind) throws -> CHHapticPattern {
         let (i, s): (Float, Float) = switch kind {
+        // ⌫·스페이스도 글자 키와 같은 또렷한 톡 (예전엔 둔하고 약해서 "진동이 빠진다" 로 느껴졌다)
         case .letter: (0.62, 0.72)
-        case .function: (0.72, 0.52)
-        case .repeatDelete: (0.42, 0.80)
+        case .function: (0.66, 0.72)
+        case .repeatDelete: (0.58, 0.75)
         case .accent: (0.85, 0.45)
         }
         let event = CHHapticEvent(eventType: .hapticTransient, parameters: [
