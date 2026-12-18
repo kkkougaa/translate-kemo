@@ -42,6 +42,8 @@ final class KeyboardViewController: UIInputViewController {
     private var lastTyped: (keys: String, language: Language?, prefix: String, at: CFTimeInterval)?
     /// 마지막으로 ⌫ 를 누른 때 (칸이 빈 게 보내서인지 우리가 지워서인지 가린다)
     private var lastDeleteAt: CFTimeInterval = 0
+    /// 칸이 빈 것 같은데 방금 글을 넣어서 확실치 않다: 조금 뒤 (또는 다음 키에서) 다시 본다
+    private var emptyRecheck: DispatchWorkItem?
     /// 다시 쳐서 언어를 바꿔 기억한 단어: ⌫ 바로 누르면 원래대로 + 기억 지우기
     private var pendingFlip: (keys: String, word: String, fix: String, from: Language, to: Language)?
     private weak var numbersKey: UIButton?
@@ -592,7 +594,17 @@ final class KeyboardViewController: UIInputViewController {
             pendingFlip = nil
             translated = nil
         }
+        // 채팅 앱에서 마지막 글자를 치자마자 보냄: 넣은 직후라 칸이 비었는지 아직 모른다 (자모 갈라짐 막는 0.6초).
+        // 그때 넘어가면 보낸 단어가 남아 다음에 이어 쳐졌다 → 0.7초 뒤에 한 번 더 본다
+        if client.sink == nil, !client.marked.isEmpty, textDocumentProxy.documentContextBeforeInput == nil, !textDocumentProxy.hasText {
+            emptyRecheck?.cancel()
+            let item = DispatchWorkItem { [weak self] in self?.emptyRecheck = nil; self?.documentChanged() }
+            emptyRecheck = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
+        }
         guard Self.session != nil, client.resetIfMovedAway() else { return }
+        emptyRecheck?.cancel()
+        emptyRecheck = nil
         session.commitForNewContext(client: nil)
         forgetTouches()
         lastInput = nil
@@ -1051,6 +1063,8 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Keys
 
     func tap(_ title: String, touch: CGPoint? = nil) {
+        // 다시 보기를 기다리는 중에 바로 쳤다: 지금 본다 (보내고 곧장 다음 말을 칠 때)
+        if emptyRecheck != nil { emptyRecheck?.cancel(); emptyRecheck = nil; documentChanged() }
         calibrate(title, touch: touch)
         clipTools = false
         if title == "⌫" { lastDeleteAt = CACurrentMediaTime() }
