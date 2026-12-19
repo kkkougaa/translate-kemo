@@ -72,6 +72,13 @@ public enum RomajiComposer {
 
             // Digits are full-width, and so is the punctuation inside a number (０３－１２３４, ３．５).
             if let full = fullWidthDigits[c] { emit(full); i += 1; continue }
+            // translate-kemo: 점 두 개 넘게 이어 치면 。。。 가 아니라 반각 ... (말끝 흐리기)
+            if c == ".", next == "." {
+                var n = 0
+                while i < chars.count, chars[i] == "." { n += 1; i += 1 }
+                emit(String(repeating: ".", count: n))
+                continue
+            }
             if i > 0, chars[i - 1].isASCII, chars[i - 1].isNumber, let full = numberPunctuation[c] {
                 emit(full); i += 1; continue
             }
