@@ -42,7 +42,28 @@ enum PersonalFixes {
         load().first { $0.wrong == keys && $0.count >= minCount }?.right
     }
 
-    static func remove(wrong: String) { save(load().filter { $0.wrong != wrong }) }
+    static func remove(wrong: String) { save(load().filter { $0.wrong != wrong }); setText(wrong: wrong, nil) }
+
+    /// 앱에서 읽기 좋게: 키 (rudrkstjs) 대신 화면에 나온 글 (경간선 → 경각선). 키보드가 적는다
+    /// ("personalFixesText": 줄마다 틀린 키 TAB 틀린 글 TAB 고친 글). 앱은 한글을 조합할 엔진이 없어서.
+    static let textKey = "personalFixesText"
+
+    static func loadTexts() -> [String: (wrong: String, right: String)] {
+        var map: [String: (wrong: String, right: String)] = [:]
+        for line in (LanguagePreferences.defaults?.string(forKey: textKey) ?? "").split(separator: "\n") {
+            let p = line.split(separator: "\t", omittingEmptySubsequences: false)
+            if p.count == 3 { map[String(p[0])] = (wrong: String(p[1]), right: String(p[2])) }
+        }
+        return map
+    }
+
+    static func setText(wrong: String, _ text: (wrong: String, right: String)?) {
+        var map = loadTexts()
+        map[wrong] = text
+        let known = Set(load().map(\.wrong))
+        let lines = map.filter { known.contains($0.key) }.map { "\($0.key)\t\($0.value.wrong)\t\($0.value.right)" }
+        LanguagePreferences.defaults?.set(lines.joined(separator: "\n"), forKey: textKey)
+    }
 
     static func loadVetoes() -> [String] {
         (LanguagePreferences.defaults?.string(forKey: vetoKey) ?? "").split(separator: "\n").map(String.init)

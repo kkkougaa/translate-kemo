@@ -383,6 +383,7 @@ struct TLShortcutSection: View {
 struct TLSlipLogView: View {
     @State private var text = SlipLog.read()
     @State private var fixes = PersonalFixes.load()
+    @State private var fixTexts = PersonalFixes.loadTexts()
 
     var body: some View {
         List {
@@ -390,7 +391,15 @@ struct TLSlipLogView: View {
                 Section {
                     ForEach(fixes, id: \.wrong) { f in
                         HStack {
-                            Text("\(f.wrong) → \(f.right)").monospaced()
+                            if let t = fixTexts[f.wrong] {
+                                // 화면에 나온 글로 (경간선 → 경각선), 친 키는 아래 작게
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(t.wrong) → \(t.right)").font(.tl(size: 17))
+                                    Text("\(f.wrong) → \(f.right)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                Text("\(f.wrong) → \(f.right)").monospaced()
+                            }
                             Spacer()
                             Text(f.count >= PersonalFixes.minCount ? "\(f.count)" : "\(f.count)/\(PersonalFixes.minCount)")
                                 .foregroundStyle(.secondary)
@@ -403,7 +412,7 @@ struct TLSlipLogView: View {
                 } header: {
                     Text("내가 고친 단어")
                 } footer: {
-                    Text("지우고 다시 친 단어를 기억해요. 세 번째부터는 스페이스가 그 단어로 바꿔요. 왼쪽으로 밀어 지울 수 있어요.")
+                    Text("지우고 다시 쳐서 고친 오타예요. 같은 고침이 세 번 쌓이면 (1/3 → 3) 그 오타는 스페이스에서 알아서 고쳐요. 엉뚱한 건 왼쪽으로 밀어 지우세요. 아래 작은 글은 실제로 친 키예요.")
                 }
             }
             let summary = SlipLog.summary(text)

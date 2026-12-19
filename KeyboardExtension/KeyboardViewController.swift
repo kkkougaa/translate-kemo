@@ -419,6 +419,22 @@ final class KeyboardViewController: UIInputViewController {
     /// before passing them on: q, a, p, l came late or were lost. Hamster turns it off the same way.
     /// 첫 글자가 늘 230~280ms 걸렸다 (오타 기록 SLOW letter, 다음 글자부턴 60ms): 처음 쓰는 것들을
     /// 키보드가 뜬 바로 뒤에 한 번 써 둔다. 걸린 시간은 오타 기록에 WARM 으로.
+    /// 앱의 "내가 고친 단어" 에 키 대신 글로 보이게: 예전에 배운 것엔 글이 없어서 짐작해 채운다
+    /// (고친 쪽이 영어 낱말이면 영어 그대로, 아니면 두벌식으로 조합해 다 온전한 글자가 되면 한글)
+    private static func fillFixTexts() {
+        let texts = PersonalFixes.loadTexts()
+        for f in PersonalFixes.load() where texts[f.wrong] == nil {
+            let english = Suggestions.isRealWord(f.right, korean: nil)
+            let hangul = { (keys: String) in HangulComposer.compose(keys: keys)?.text }
+            let right = english ? nil : hangul(f.right)
+            if let right, right.unicodeScalars.allSatisfy({ (0xAC00...0xD7A3).contains($0.value) }) {
+                PersonalFixes.setText(wrong: f.wrong, (hangul(f.wrong) ?? f.wrong, right))
+            } else {
+                PersonalFixes.setText(wrong: f.wrong, (f.wrong, f.right))
+            }
+        }
+    }
+
     private func warmUp() {
         DispatchQueue.main.async { [weak self] in
             guard let self, Self.session != nil, Self.heuristic != nil else { return }
@@ -426,6 +442,7 @@ final class KeyboardViewController: UIInputViewController {
             _ = popup
             Suggestions.warmUp()
             for keys in ["dkssud", "hello", "konnichiha"] { _ = Self.plausibility(keys, heuristic) }
+            Self.fillFixTexts()
             let ms = (CACurrentMediaTime() - started) * 1000
             if ms >= 20 { SlipLog.write(String(format: "WARM %.0fms", ms)) }
         }
@@ -1334,6 +1351,8 @@ final class KeyboardViewController: UIInputViewController {
         // Taken back and retyped with a key or two different: this person's correction, remembered.
         if personalFixable, PersonalFixes.isCorrection(longest: retypedFrom, final: session.keys) {
             let n = PersonalFixes.record(wrong: retypedFrom, right: session.keys)
+            let korean = session.lastTrace?.decision.language == .korean
+            PersonalFixes.setText(wrong: retypedFrom, (korean ? HangulComposer.compose(keys: retypedFrom)?.text ?? retypedFrom : retypedFrom, word))
             SlipLog.write("RETYPE \(retypedFrom) → \(session.keys) ×\(n)")
         }
         let entry = Self.lexicon?.first { $0.userInput.caseInsensitiveCompare(word) == .orderedSame }
