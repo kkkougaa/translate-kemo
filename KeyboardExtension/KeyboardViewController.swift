@@ -24,6 +24,14 @@ final class KeyboardViewController: UIInputViewController {
     /// 영어·일본어로 이어 친 단어 수, 그리고 지금 키 가운데에 영문을 크게 그리는지
     private var latinRun = 0
     private var latinFace = false
+    /// 영어·일본어로 이어 치는 중에 일본어가 있었는지, 그리고 가운데 줄을 일본어 자판처럼 (왼쪽 끝부터, ー 키 보이게) 둔 지
+    private var japaneseInRun = false
+    private var japaneseLayout = false
+    /// 가운데 줄 두 모양: 한국어 (왼쪽 반 칸 띄우고 오른쪽 ー 는 안 보이는 반 칸) / 일본어 (띄움 없이 ー 가 한 칸)
+    private var middleKorean: [NSLayoutConstraint] = []
+    private var middleJapanese: [NSLayoutConstraint] = []
+    private weak var dashKey: UIButton?
+    private weak var middleSpacer: UIView?
     /// 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음)
     private var capsLock = false
     private var lastShiftAt: CFTimeInterval = 0
@@ -249,14 +257,23 @@ final class KeyboardViewController: UIInputViewController {
             let spacer = UIView()
             spacer.isUserInteractionEnabled = false
             middle.insertArrangedSubview(spacer, at: 0)
+            let spacerHalf = spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05,
+                                                            constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.05 - shape.gap)
+            keyConstraints.append(spacerHalf)
+            middleKorean = [spacerHalf]
+            middleSpacer = spacer
+            // 일본어 자판: 띄움은 0 (줄 사이 간격만 남는다), ー 는 한 칸
+            middleJapanese = [spacer.widthAnchor.constraint(equalToConstant: 0)]
             if let dash = middle.arrangedSubviews.last as? UIButton {
-                dash.tag = Self.invisibleTag
-                dash.configuration?.attributedTitle = nil
-                dash.configurationUpdateHandler = { $0.configuration?.background.backgroundColor = .clear }
+                dashKey = dash
                 dash.accessibilityLabel = "장음"
+                if let half = keyConstraints.first(where: { $0.firstItem === dash && $0.firstAttribute == .width }) {
+                    middleKorean.append(half)
+                    middleJapanese.append(dash.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.1,
+                                                                      constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.1 - shape.gap))
+                }
+                styleDash(visible: false)
             }
-            keyConstraints.append(spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05,
-                                                                constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.05 - shape.gap))
         } else {
             middle = makeRow(rows[1])
         }
@@ -323,7 +340,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        latinRun = 0; latinFace = false
+        latinRun = 0; latinFace = false; japaneseInRun = false
+        setJapaneseLayout(false)
         KeyboardSaved.note()
         // 앱에서 글꼴을 바꿨을 수 있으니 다시 읽고, 앱 그룹이 통하는지 앱에 알린다
         TLFont.reset()
@@ -667,6 +685,7 @@ final class KeyboardViewController: UIInputViewController {
         keyButtons = []
         letterKeys = []
         keyConstraints = []
+        (middleKorean, middleJapanese, japaneseLayout) = ([], [], false)
         contentHeight?.isActive = false
         contentHeight = nil
         (downAt, keysBefore, gestured, lastInput) = ([:], [:], [], nil)
@@ -1061,11 +1080,35 @@ final class KeyboardViewController: UIInputViewController {
     /// 단어를 마칠 때: 영어·일본어로 두 단어를 이어 쳤으면 키 가운데를 영문으로, 한국어 단어가 나오면 다시 자모로
     private func noteWordLanguage(_ language: Language?) {
         switch language {
-        case .english?, .japanese?: latinRun += 1
-        case .korean?, .mixed?: latinRun = 0
+        case .english?: latinRun += 1
+        case .japanese?: latinRun += 1; japaneseInRun = true
+        case .korean?, .mixed?: latinRun = 0; japaneseInRun = false
         case nil: return
         }
         setLatinFace(latinRun >= 2 && Self.preferences?.latinFace != false)
+        // 일본어가 섞인 채 영문이 커졌으면 가운데 줄도 iOS 일본어 자판처럼 (한국어 단어가 나오면 돌아온다)
+        setJapaneseLayout(latinFace && japaneseInRun)
+    }
+
+    /// ー 키: 한국어 배치에선 안 보이는 반 칸, 일본어 배치에선 보이는 키
+    private func styleDash(visible: Bool) {
+        guard let dash = dashKey else { return }
+        dash.tag = visible ? 0 : Self.invisibleTag
+        dash.configuration?.attributedTitle = visible ? Self.functionTitle("ー", size: 20) : nil
+        dash.configurationUpdateHandler = visible
+            ? { $0.configuration?.background.backgroundColor = $0.isHighlighted ? Self.pressedKeyColor : Self.keyColor }
+            : { $0.configuration?.background.backgroundColor = .clear }
+        dash.setNeedsUpdateConfiguration()
+    }
+
+    private func setJapaneseLayout(_ on: Bool) {
+        guard on != japaneseLayout, !middleJapanese.isEmpty, let keyStack else { return }
+        japaneseLayout = on
+        NSLayoutConstraint.deactivate(on ? middleKorean : middleJapanese)
+        NSLayoutConstraint.activate(on ? middleJapanese : middleKorean)
+        styleDash(visible: on)
+        middleSpacer?.isHidden = on // 숨겨야 줄 왼쪽 틈까지 없어진다
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction]) { keyStack.layoutIfNeeded() }
     }
 
     private func setLatinFace(_ on: Bool) {
