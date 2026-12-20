@@ -1106,17 +1106,26 @@ final class KeyboardViewController: UIInputViewController {
         japaneseLayout = on
         NSLayoutConstraint.deactivate(on ? middleKorean : middleJapanese)
         NSLayoutConstraint.activate(on ? middleJapanese : middleKorean)
-        styleDash(visible: on)
-        middleSpacer?.isHidden = on // 숨겨야 줄 왼쪽 틈까지 없어진다
-        UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction]) { keyStack.layoutIfNeeded() }
+        if let dash = dashKey {
+            UIView.transition(with: dash, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.styleDash(visible: on) }
+        }
+        // 키 폭·자리가 글자 바뀜과 같은 박자로 부드럽게 미끄러지게 (살짝 스프링, 튕기지는 않게)
+        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.middleSpacer?.isHidden = on // 숨겨야 줄 왼쪽 틈까지 없어진다
+            keyStack.layoutIfNeeded()
+        }
     }
 
     private func setLatinFace(_ on: Bool) {
         guard on != latinFace else { return }
         latinFace = on
-        guard !numbers, let keyStack else { return }
-        UIView.transition(with: keyStack, duration: 0.15, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-            self.letterKeys.forEach { self.label($0.button, $0.letter) }
+        guard !numbers, keyStack != nil else { return }
+        // 키마다 글자만 스르륵 (줄 전체를 사진 찍어 바꾸면 배치가 움직이는 애니메이션과 부딪혔다)
+        for (button, letter) in letterKeys {
+            UIView.transition(with: button, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
+                self.label(button, letter)
+            }
         }
     }
 
