@@ -1081,7 +1081,8 @@ final class KeyboardViewController: UIInputViewController {
     private func noteWordLanguage(_ language: Language?) {
         switch language {
         case .english?: latinRun += 1
-        case .japanese?: latinRun += 1; japaneseInRun = true
+        // 일본어는 띄어쓰기가 없어서 "두 단어" 가 거의 안 나온다: 한 구절을 확정하면 바로 (짧은 영어처럼 헷갈릴 일도 적다)
+        case .japanese?: latinRun = max(latinRun + 1, 2); japaneseInRun = true
         case .korean?, .mixed?: latinRun = 0; japaneseInRun = false
         case nil: return
         }
@@ -1215,6 +1216,7 @@ final class KeyboardViewController: UIInputViewController {
             // 일본어를 치는 중: 엔터는 친 히라가나 그대로 확정 (맨 앞 추천이 히라가나라서)
             if !session.typingCandidates.isEmpty {
                 TraceLog.write("KEY return → kana \(client.marked)")
+                noteWordLanguage(.japanese) // 엔터로 확정한 일본어도 센다
                 session.commit(client: client)
                 forgetTouches()
                 refreshCandidates()
@@ -1664,6 +1666,7 @@ final class KeyboardViewController: UIInputViewController {
         if !kana.isEmpty {
             candidates.removeAll { $0.text == kana }
             addCandidate(kana, selected: true) { [unowned self] in
+                noteWordLanguage(.japanese) // 후보 줄로 확정한 일본어도 센다 (스페이스를 안 거친다)
                 session.commit(client: client)
                 forgetTouches()
                 refreshCandidates()
@@ -1671,6 +1674,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         for (index, candidate) in candidates.enumerated() {
             addCandidate(candidate.text, selected: kana.isEmpty && index == (conversion?.selected ?? 0)) { [unowned self] in
+                noteWordLanguage(.japanese)
                 if conversion != nil {
                     session.choose(index, client: client)
                 } else {
