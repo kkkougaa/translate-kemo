@@ -52,6 +52,8 @@ final class KeyboardViewController: UIInputViewController {
     private var lastDeleteAt: CFTimeInterval = 0
     /// 칸이 빈 것 같은데 방금 글을 넣어서 확실치 않다: 조금 뒤 (또는 다음 키에서) 다시 본다
     private var emptyRecheck: DispatchWorkItem?
+    /// 앱이 글을 바꿨다 (우리 입력 말고): 다음 키 전에 칸을 다시 본다
+    private var externalChange = false
     /// 다시 쳐서 언어를 바꿔 기억한 단어: ⌫ 바로 누르면 원래대로 + 기억 지우기
     private var pendingFlip: (keys: String, word: String, fix: String, from: Language, to: Language)?
     private weak var numbersKey: UIButton?
@@ -610,6 +612,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
+        // 우리가 쓴 게 아닌 변화 (앱이 보내고 칸을 비움 등): 이 순간엔 앱이 옛 글을 줄 때가 있어서 다음 키에서 다시 본다
+        if CACurrentMediaTime() - client.lastWriteAt > 0.3 { externalChange = true }
         checkSensitive()
         updateReturnKey()
         TraceLog.write("textDidChange ctx=[\(textDocumentProxy.documentContextBeforeInput ?? "nil")] client.marked=[\(client.marked)]")
@@ -623,11 +627,24 @@ final class KeyboardViewController: UIInputViewController {
     private func documentChanged() {
         // 칸이 비었다 (채팅 앱에서 보냄): 방금 친 단어 기억 (재입력 학습·되돌리기) 도 끝.
         // 우리 ⌫ 로 비운 건 빼고: 칸에 그 단어 하나뿐이면 지우는 순간 비어서, 다시 쳐도 재입력으로 못 알아봤다
-        if client.sink == nil, CACurrentMediaTime() - lastDeleteAt > 1.5,
+        // 방금 우리가 글을 넣은 직후 (0.6초) 는 앱이 못 따라와 비어 보일 수 있어서 빼고 (자모 갈라짐).
+        if client.sink == nil, CACurrentMediaTime() - lastDeleteAt > 1.5, CACurrentMediaTime() - client.lastWriteAt > 0.6,
            !textDocumentProxy.hasText, (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty {
             lastTyped = nil
             pendingFlip = nil
             translated = nil
+            // 보낸 뒤 새 메시지: 앞 메시지의 언어 흐름도 끊는다. 안 끊으면 영어로 끝난 메시지 다음 메시지가
+            // 계속 영어 쪽으로 기울어 "대화가 영어로 쳐졌다" (치던 단어가 없으면 아래 resetIfMovedAway 가 안 돌아서)
+            if Self.session != nil {
+                session.commitForNewContext(client: nil)
+                forgetTouches()
+                lastInput = nil
+                latinRun = 0; japaneseInRun = false
+                setLatinFace(false); setJapaneseLayout(false)
+                emptyRecheck?.cancel(); emptyRecheck = nil
+                refreshCandidates()
+                return
+            }
         }
         // 채팅 앱에서 마지막 글자를 치자마자 보냄: 넣은 직후라 칸이 비었는지 아직 모른다 (자모 갈라짐 막는 0.6초).
         // 그때 넘어가면 보낸 단어가 남아 다음에 이어 쳐졌다 → 0.7초 뒤에 한 번 더 본다
@@ -1134,7 +1151,14 @@ final class KeyboardViewController: UIInputViewController {
 
     func tap(_ title: String, touch: CGPoint? = nil) {
         // 다시 보기를 기다리는 중에 바로 쳤다: 지금 본다 (보내고 곧장 다음 말을 칠 때)
-        if emptyRecheck != nil { emptyRecheck?.cancel(); emptyRecheck = nil; documentChanged() }
+        // 이어 치던 단어가 있는데 손을 잠깐 멈췄다가 (0.6초 넘게) 다시 친다: 그 사이 보내기·커서 이동이 있었을 수 있으니
+        // 화면을 다시 본다. 화면 끝에 그 단어가 없으면 새로 시작 (안 그러면 보낸 메시지 끝 단어를 다시 써넣었다).
+        // 빠르게 치는 중엔 안 본다: 앱이 아직 못 따라와 비어 보여 자모가 갈라졌다.
+        let paused = !client.marked.isEmpty && CACurrentMediaTime() - client.lastWriteAt > 0.6
+        if emptyRecheck != nil || externalChange || paused {
+            emptyRecheck?.cancel(); emptyRecheck = nil; externalChange = false
+            documentChanged()
+        }
         calibrate(title, touch: touch)
         clipTools = false
         if title == "⌫" { lastDeleteAt = CACurrentMediaTime() }

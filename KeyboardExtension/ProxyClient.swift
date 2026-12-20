@@ -51,7 +51,7 @@ final class ProxyClient: TextClient {
         }
     }
     /// 마지막으로 글을 넣거나 지운 때
-    private var lastWriteAt: CFTimeInterval = 0
+    private(set) var lastWriteAt: CFTimeInterval = 0
     private func selected() -> String? { if sink != nil { return nil }; return xpc { proxy.selectedText } }
     private func insert(_ text: String) { if let sink { sink.text += text; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.insertText(text) } }
     private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.deleteBackward() } }
