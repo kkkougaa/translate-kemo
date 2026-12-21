@@ -1229,7 +1229,9 @@ final class KeyboardViewController: UIInputViewController {
             styleDash()
         }
         // 숨은 키·누를 수 없는 칸은 가까운 키 찾기에서 뺀다
-        keyStack.keys = keyButtons.filter { $0.superview?.isHidden != true && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
+        // (줄 숨기기는 아래 apply 에서 하므로 지금 숨김 상태가 아니라 wide 로 고른다: 전엔 숨은 글자 줄이 눌렸다)
+        let hiddenRow = wide ? thirdLetters : thirdSymbols
+        keyStack.keys = keyButtons.filter { $0.superview !== hiddenRow && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
         guard changed else { return }
         if animated {
             UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
