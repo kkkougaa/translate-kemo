@@ -36,7 +36,10 @@ final class KeyboardShots: XCTestCase {
                 let f = b.convert(b.bounds, to: keyboard.view)
                 if f.minY > 120 && f.minY < 200, b.accessibilityLabel == "z" || b.accessibilityLabel == "b", let row = b.superview {
                     print("=====FRAME row \(row.convert(row.bounds, to: keyboard.view)) outer \(row.superview.map { $0.convert($0.bounds, to: keyboard.view) } ?? .zero) ambiguous=\(b.hasAmbiguousLayout) \(row.hasAmbiguousLayout)")
-                    for c in b.constraintsAffectingLayout(for: .horizontal) { print("=====FRAME   \(c)") }
+                    if b.accessibilityLabel == "z" {
+                        for c in row.constraints + (row.superview?.constraints ?? []) { print("=====FRAME   \(c)") }
+                        for v in row.subviews { for c in v.constraints where c.firstAttribute == .width || c.firstAttribute == .leading || c.firstAttribute == .trailing { print("=====FRAME   own \(c)") } }
+                    }
                 }
                 if f.minY > 120 && f.minY < 200 { print("=====FRAME \(b.accessibilityLabel ?? "?") \(b.configuration?.attributedTitle.map { String($0.characters) } ?? "") x=\(Int(f.minX)) w=\(Int(f.width)) y=\(Int(f.minY))") }
             }
