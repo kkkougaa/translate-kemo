@@ -629,8 +629,25 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
-        // 우리가 쓴 게 아닌 변화 (앱이 보내고 칸을 비움 등): 이 순간엔 앱이 옛 글을 줄 때가 있어서 다음 키에서 다시 본다
-        if CACurrentMediaTime() - client.lastWriteAt > 0.3 { externalChange = true }
+        // 우리가 쓴 게 아닌 변화 (앱이 보내고 칸을 비움 등). 라인은 보낸 뒤에도 앞 글을 그대로 알려 줘서 (옛 글)
+        // 화면을 다시 읽어서는 못 알아봤다 → 알림 자체를 믿고, 치던 단어와 앞 문장 흐름을 끝낸다.
+        // 그래야 다음 글자가 보낸 메시지 끝 글자와 합쳐지지 않는다 (했다 → 보냄 → ㄹ 이 "달" 로).
+        // 우리가 방금 쓴 직후 (0.5초) 의 알림은 우리 글의 메아리일 수 있어 뺀다 (자모 갈라짐).
+        if Self.session != nil, client.sink == nil, CACurrentMediaTime() - client.lastWriteAt > 0.5 {
+            externalChange = true
+            if !client.marked.isEmpty || !session.keys.isEmpty {
+                if !sensitive { SlipLog.write("EXT 앱이 글을 바꿔 치던 단어 끝냄") }
+                client.forgetMarked()
+                session.commitForNewContext(client: nil)
+                forgetTouches()
+                lastInput = nil
+                lastTyped = nil
+                pendingFlip = nil
+                latinRun = 0; japaneseInRun = false
+                setLatinFace(false); setJapaneseLayout(false)
+                refreshCandidates()
+            }
+        }
         checkSensitive()
         updateReturnKey()
         TraceLog.write("textDidChange ctx=[\(textDocumentProxy.documentContextBeforeInput ?? "nil")] client.marked=[\(client.marked)]")

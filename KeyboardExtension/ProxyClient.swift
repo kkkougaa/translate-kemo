@@ -19,6 +19,11 @@ final class ProxyClient: TextClient {
     let proxy: UITextDocumentProxy
     /// The word being composed, already in the document before the cursor.
     private(set) var marked = ""
+    /// 앱이 글을 바꿔 치던 단어가 화면에서 사라졌다: 화면은 건드리지 않고 "치던 단어" 만 잊는다
+    func forgetMarked() {
+        if !marked.isEmpty { TraceLog.write("forget marked [\(marked)]") }
+        marked = ""
+    }
 
     init(proxy: UITextDocumentProxy) { self.proxy = proxy }
 
