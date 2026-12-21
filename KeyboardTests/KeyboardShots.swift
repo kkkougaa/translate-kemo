@@ -30,6 +30,13 @@ final class KeyboardShots: XCTestCase {
             key?.sendActions(for: .touchUpInside)
             keyboard.view.layoutIfNeeded()
         }
+        if !press.isEmpty {
+            // 셋째 줄 키 자리 기록 (기호 자판 배치 확인용)
+            for b in keyboard.view.allSubviewsForShots.compactMap({ $0 as? UIButton }) where !b.isHidden {
+                let f = b.convert(b.bounds, to: keyboard.view)
+                if f.minY > 120 && f.minY < 200 { print("=====FRAME \(b.accessibilityLabel ?? "?") \(b.configuration?.attributedTitle.map { String($0.characters) } ?? "") x=\(Int(f.minX)) w=\(Int(f.width)) y=\(Int(f.minY))") }
+            }
+        }
         if clipTools {
             keyboard.shotsClipTools = true // 번역 아이콘 꾹 / 막대 오른쪽 밀기 뒤
             keyboard.view.layoutIfNeeded()
