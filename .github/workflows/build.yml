@@ -153,7 +153,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
           TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/shots" xcodebuild test \
             -project TranslateKemo.xcodeproj -scheme KeyboardShots \
-            -destination "id=$SIM" -derivedDataPath build 2>&1 | tee test.log | grep -E "error:|Test Case|failed|passed" | head -40
+            -destination "id=$SIM" -derivedDataPath build 2>&1 | tee test.log | grep -E "error:|Test Case|failed|passed|=====FRAME" | head -120
 
       - name: 그림을 로그로
         if: always()
