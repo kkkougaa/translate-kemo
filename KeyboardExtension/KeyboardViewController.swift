@@ -1161,6 +1161,18 @@ final class KeyboardViewController: UIInputViewController {
         dash.setNeedsUpdateConfiguration()
     }
 
+    private func setLatinFace(_ on: Bool) {
+        guard on != latinFace else { return }
+        latinFace = on
+        guard !numbers, keyStack != nil else { return }
+        // 키마다 글자만 스르륵 (줄 전체를 사진 찍어 바꾸면 배치가 움직이는 애니메이션과 부딪혔다)
+        for (button, letter) in letterKeys {
+            UIView.transition(with: button, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
+                self.label(button, letter)
+            }
+        }
+    }
+
     private func setJapaneseLayout(_ on: Bool) {
         guard on != japaneseLayout else { return }
         japaneseLayout = on
