@@ -32,6 +32,12 @@ final class KeyboardViewController: UIInputViewController {
     private var middleJapanese: [NSLayoutConstraint] = []
     private weak var dashKey: UIButton?
     private weak var middleSpacer: UIView?
+    /// 셋째 줄: 글자 자판 폭 / 기호 자판 폭 (넓은 5칸), 기호 자판에서 숨는 키 (n m)
+    private var thirdNormal: [NSLayoutConstraint] = []
+    private var thirdWide: [NSLayoutConstraint] = []
+    private var thirdExtra: [UIButton] = []
+    /// 지금 걸려 있는 줄 모양 (가운데 10칸인지, 셋째 줄이 넓은 5칸인지)
+    private var appliedShape: (ten: Bool, wide: Bool)?
     /// 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음)
     private var capsLock = false
     private var lastShiftAt: CFTimeInterval = 0
@@ -253,39 +259,50 @@ final class KeyboardViewController: UIInputViewController {
         // The third row's letters line up under the others; shift and delete take what's left.
         // 일본어를 쓰면 L 오른쪽 빈칸을 누르면 장음 ー (보이는 키는 없다: 빈칸 그대로, 누르는 자리만).
         // 왼쪽에 같은 폭의 빈칸을 둬서 a~l 자리는 그대로. - 를 보내고, 일본어 단어에선 ー 가 된다.
-        let middle: UIStackView
-        if Self.preferences?.japanese == true {
-            middle = makeRow(rows[1] + [("-", 0.5)])
-            let spacer = UIView()
-            spacer.isUserInteractionEnabled = false
-            middle.insertArrangedSubview(spacer, at: 0)
-            let spacerHalf = spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05,
-                                                            constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.05 - shape.gap)
-            keyConstraints.append(spacerHalf)
-            middleKorean = [spacerHalf]
-            middleSpacer = spacer
-            // 일본어 자판: 띄움은 0 (줄 사이 간격만 남는다), ー 는 한 칸
-            middleJapanese = [spacer.widthAnchor.constraint(equalToConstant: 0)]
-            if let dash = middle.arrangedSubviews.last as? UIButton {
-                dashKey = dash
-                dash.accessibilityLabel = "장음"
-                if let half = keyConstraints.first(where: { $0.firstItem === dash && $0.firstAttribute == .width }) {
-                    middleKorean.append(half)
-                    middleJapanese.append(dash.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.1,
-                                                                      constant: (shape.gap - 2 * Self.margin * Self.scale) * 0.1 - shape.gap))
-                }
-                styleDash(visible: false)
+        // 가운데 줄: 왼쪽 반 칸 띄움 + a~l + 오른쪽 반 칸 키. 글자 자판에선 아이폰 한국어 자판 자리 그대로 (오른쪽 반 칸은
+        // 일본어를 쓰면 안 보이는 장음 ー, 안 쓰면 아무것도 아닌 빈칸). 일본어로 이어 칠 땐 iOS 일본어 자판처럼 띄움 0 +
+        // ー 한 칸, 123·#+= 에선 애플 기호 자판처럼 기호 10칸 (그 반 칸 키가 10번째 기호).
+        let middle = makeRow(rows[1] + [("-", 0.5)])
+        let spacer = UIView()
+        spacer.isUserInteractionEnabled = false
+        middle.insertArrangedSubview(spacer, at: 0)
+        let unit = { (u: CGFloat) in (self.shape.gap - 2 * Self.margin * Self.scale) * u / 10 - self.shape.gap }
+        let spacerHalf = spacer.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.05, constant: unit(0.5))
+        keyConstraints.append(spacerHalf)
+        middleKorean = [spacerHalf]
+        middleSpacer = spacer
+        middleJapanese = [spacer.widthAnchor.constraint(equalToConstant: 0)]
+        if let dash = middle.arrangedSubviews.last as? UIButton {
+            dashKey = dash
+            dash.accessibilityLabel = "장음"
+            if let half = keyConstraints.first(where: { $0.firstItem === dash && $0.firstAttribute == .width }) {
+                middleKorean.append(half)
+                middleJapanese.append(dash.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.1, constant: unit(1)))
             }
-        } else {
-            middle = makeRow(rows[1])
+            styleDash()
         }
         var views: [UIView] = [bar, makeRow(rows[0]), middle]
         let side = shape.sideKeys
-        let thirdRow = UIStackView(arrangedSubviews: [makeKey("⇧", units: side), makeRow(rows[2]), makeKey("⌫", units: side)])
+        let lettersRow3 = makeRow(rows[2])
+        let thirdRow = UIStackView(arrangedSubviews: [makeKey("⇧", units: side), lettersRow3, makeKey("⌫", units: side)])
+        // z~m 7칸 = 기호 자판의 넓은 5칸 (7/5 = 1.4칸씩): 줄 폭이 같아 ⇧·⌫ 는 그대로
+        thirdNormal = []; thirdWide = []; thirdExtra = []
+        for case let key as UIButton in lettersRow3.arrangedSubviews {
+            guard let title = key.accessibilityLabel, let c = title.first,
+                  let width = keyConstraints.first(where: { $0.firstItem === key && $0.firstAttribute == .width }) else { continue }
+            if SymbolLayout.rows[2].contains(c) {
+                thirdNormal.append(width)
+                thirdWide.append(key.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.14, constant: unit(1.4)))
+            } else {
+                thirdNormal.append(width) // 숨을 땐 폭도 풀어 둔다 (스택이 0 으로 접게)
+                thirdExtra.append(key)
+            }
+        }
         thirdRow.distribution = .equalSpacing
         views += [thirdRow, makeRow(rows[3])]
         let stack = KeyStack(arrangedSubviews: views)
-        stack.keys = keyButtons
+        // 일본어를 안 쓰면 오른쪽 반 칸은 누를 수 없는 빈칸: 가까운 키 찾기에서도 뺀다 (그 자리는 ㅣ 로)
+        stack.keys = keyButtons.filter { $0 !== dashKey || dashKey?.isUserInteractionEnabled == true }
         stack.reach = 12 * Self.scale
         stack.sensitive = sensitive
         keyStack = stack
@@ -703,6 +720,7 @@ final class KeyboardViewController: UIInputViewController {
         letterKeys = []
         keyConstraints = []
         (middleKorean, middleJapanese, japaneseLayout) = ([], [], false)
+        (thirdNormal, thirdWide, thirdExtra, appliedShape) = ([], [], [], nil)
         contentHeight?.isActive = false
         contentHeight = nil
         (downAt, keysBefore, gestured, lastInput) = ([:], [:], [], nil)
@@ -1050,7 +1068,7 @@ final class KeyboardViewController: UIInputViewController {
         button.configuration?.attributedSubtitle = nil
         if numbers {
             button.configuration?.contentInsets = .zero
-            button.configuration?.attributedTitle = Self.functionTitle(String(symbol(letter)!), size: 22)
+            button.configuration?.attributedTitle = Self.functionTitle(symbol(letter).map(String.init) ?? "", size: 22)
             return
         }
         let jamo = Self.jamo[letter].map { shifted ? ($0.1 ?? $0.0) : $0.0 } ?? String(letter)
@@ -1078,6 +1096,7 @@ final class KeyboardViewController: UIInputViewController {
         // 글자가 바뀔 때 스르륵(페이드) 말고 바로 바뀌게
         UIView.performWithoutAnimation {
             relabelKeys()
+            applyRowShapes(animated: false)
             keyStack?.layoutIfNeeded()
         }
     }
@@ -1104,46 +1123,68 @@ final class KeyboardViewController: UIInputViewController {
         case nil: return
         }
         setLatinFace(latinRun >= 2 && Self.preferences?.latinFace != false)
-        // 일본어가 섞인 채 영문이 커졌으면 가운데 줄도 iOS 일본어 자판처럼 (한국어 단어가 나오면 돌아온다)
-        setJapaneseLayout(latinFace && japaneseInRun)
+        // 일본어 자판 배치 (ー 키)는 지금 일본어를 치고 있을 때만: 영어 단어가 나오면 영어 자판 자리로,
+        // 한국어가 나오면 한국어 자리로 돌아온다
+        setJapaneseLayout(latinFace && language == .japanese)
     }
 
-    /// ー 키: 한국어 배치에선 안 보이는 반 칸, 일본어 배치에선 보이는 키
-    private func styleDash(visible: Bool) {
+    /// 가운데 줄 오른쪽 반 칸 키: 기호 자판에선 10번째 기호, 일본어 배치에선 보이는 ー, 아니면 안 보이는 칸
+    /// (일본어를 쓰면 누르는 자리는 장음, 안 쓰면 누를 수 없는 빈칸)
+    private func styleDash() {
         guard let dash = dashKey else { return }
+        let symbol = numbers ? symbol("-").map(String.init) : nil
+        let visible = numbers || japaneseLayout
         dash.tag = visible ? 0 : Self.invisibleTag
-        dash.configuration?.attributedTitle = visible ? Self.functionTitle("ー", size: 20) : nil
+        dash.configuration?.attributedTitle = symbol.map { Self.functionTitle($0, size: 22) }
+            ?? (japaneseLayout ? Self.functionTitle("ー", size: 20) : nil)
         dash.configurationUpdateHandler = visible
             ? { $0.configuration?.background.backgroundColor = $0.isHighlighted ? Self.pressedKeyColor : Self.keyColor }
             : { $0.configuration?.background.backgroundColor = .clear }
+        dash.isUserInteractionEnabled = visible || Self.preferences?.japanese == true
         dash.setNeedsUpdateConfiguration()
     }
 
     private func setJapaneseLayout(_ on: Bool) {
-        guard on != japaneseLayout, !middleJapanese.isEmpty, let keyStack else { return }
+        guard on != japaneseLayout else { return }
         japaneseLayout = on
-        NSLayoutConstraint.deactivate(on ? middleKorean : middleJapanese)
-        NSLayoutConstraint.activate(on ? middleJapanese : middleKorean)
-        if let dash = dashKey {
-            UIView.transition(with: dash, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.styleDash(visible: on) }
-        }
-        // 키 폭·자리가 글자 바뀜과 같은 박자로 부드럽게 미끄러지게 (살짝 스프링, 튕기지는 않게)
-        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
-                       options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.middleSpacer?.isHidden = on // 숨겨야 줄 왼쪽 틈까지 없어진다
-            keyStack.layoutIfNeeded()
-        }
+        applyRowShapes(animated: !numbers)
     }
 
-    private func setLatinFace(_ on: Bool) {
-        guard on != latinFace else { return }
-        latinFace = on
-        guard !numbers, keyStack != nil else { return }
-        // 키마다 글자만 스르륵 (줄 전체를 사진 찍어 바꾸면 배치가 움직이는 애니메이션과 부딪혔다)
-        for (button, letter) in letterKeys {
-            UIView.transition(with: button, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
-                self.label(button, letter)
+    /// 줄 모양을 지금 상태에 맞춘다: 가운데 줄 10칸 (기호 자판·일본어 배치), 셋째 줄 넓은 5칸 (기호 자판).
+    /// 일본어 배치로 바뀔 땐 부드럽게, 123 을 누를 땐 애플처럼 바로.
+    private func applyRowShapes(animated: Bool) {
+        guard let keyStack, !middleJapanese.isEmpty else { return }
+        let ten = numbers || japaneseLayout, wide = numbers
+        let changed = appliedShape.map { $0.ten != ten || $0.wide != wide } ?? true
+        if changed {
+            if appliedShape?.ten != ten {
+                NSLayoutConstraint.deactivate(ten ? middleKorean : middleJapanese)
+                NSLayoutConstraint.activate(ten ? middleJapanese : middleKorean)
             }
+            if appliedShape?.wide != wide {
+                NSLayoutConstraint.deactivate(wide ? thirdNormal : thirdWide)
+                NSLayoutConstraint.activate(wide ? thirdWide : thirdNormal)
+            }
+            appliedShape = (ten, wide)
+        }
+        let apply = {
+            self.middleSpacer?.isHidden = ten // 숨겨야 줄 왼쪽 틈까지 없어진다
+            self.thirdExtra.forEach { $0.isHidden = wide }
+            keyStack.layoutIfNeeded()
+        }
+        if let dash = dashKey, animated {
+            UIView.transition(with: dash, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.styleDash() }
+        } else {
+            styleDash()
+        }
+        // 숨은 키·누를 수 없는 칸은 가까운 키 찾기에서 뺀다
+        keyStack.keys = keyButtons.filter { !$0.isHidden && !(thirdExtra.contains($0) && wide) && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
+        guard changed else { return }
+        if animated {
+            UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState], animations: apply)
+        } else {
+            UIView.performWithoutAnimation(apply)
         }
     }
 

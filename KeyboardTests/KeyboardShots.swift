@@ -5,7 +5,7 @@ import UIKit
 /// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
 /// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
 final class KeyboardShots: XCTestCase {
-    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false) throws -> KeyboardViewController {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false, press: [String] = []) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 340 : 290))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -20,6 +20,14 @@ final class KeyboardShots: XCTestCase {
                 key?.sendActions(for: .touchUpInside)
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            keyboard.view.layoutIfNeeded()
+        }
+        // 123 · #+= 같은 키를 차례로 눌러 본 화면 (accessibilityLabel 로 찾는다: 123, shift)
+        for label in press {
+            let key = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == label }
+            XCTAssertNotNil(key, "\(label) 키가 있어야 한다")
+            key?.sendActions(for: .touchDown)
+            key?.sendActions(for: .touchUpInside)
             keyboard.view.layoutIfNeeded()
         }
         if clipTools {
@@ -53,6 +61,8 @@ final class KeyboardShots: XCTestCase {
         _ = try render("6-translate-dark", dark: true, translate: true)
         _ = try render("7-cliptools", clipTools: true)
         _ = try render("8-cliptools-dark", dark: true, clipTools: true)
+        _ = try render("9-numbers", press: ["123"])
+        _ = try render("10-symbols", press: ["123", "shift"])
     }
 
     /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).
