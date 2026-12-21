@@ -7,7 +7,7 @@ import UIKit
 final class KeyboardShots: XCTestCase {
     private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false, press: [String] = []) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 340 : 290))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 297 : 247)) // 키보드 높이 그대로 (남는 칸이 있으면 줄 하나가 늘어나 보였다)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
         window.rootViewController = keyboard
