@@ -33,10 +33,10 @@ final class KeyboardViewController: UIInputViewController {
     private weak var dashKey: UIButton?
     private weak var middleSpacer: UIView?
     /// 셋째 줄: 글자 자판 폭 / 기호 자판 폭 (넓은 5칸), 기호 자판에서 숨는 키 (n m)
-    private var thirdNormal: [NSLayoutConstraint] = []
-    private var thirdWide: [NSLayoutConstraint] = []
-    private var thirdExtra: [UIButton] = []
+    /// 셋째 줄: 글자 줄(z~m 7칸)과 기호 줄(넓은 5칸)을 같은 자리에 겹쳐 두고 하나만 보인다
     private weak var thirdLetters: UIStackView?
+    private weak var thirdSymbols: UIStackView?
+    private var symbolKeys: [(button: UIButton, letter: Character)] = []
     /// 지금 걸려 있는 줄 모양 (가운데 10칸인지, 셋째 줄이 넓은 5칸인지)
     private var appliedShape: (ten: Bool, wide: Bool)?
     /// 시프트를 두 번 빠르게 누르면 계속 대문자(쌍자음)
@@ -285,28 +285,38 @@ final class KeyboardViewController: UIInputViewController {
         var views: [UIView] = [bar, makeRow(rows[0]), middle]
         let side = shape.sideKeys
         let lettersRow3 = makeRow(rows[2])
-        let thirdRow = UIStackView(arrangedSubviews: [makeKey("⇧", units: side), lettersRow3, makeKey("⌫", units: side)])
-        // z~m 7칸 = 기호 자판의 넓은 5칸 (7/5 = 1.4칸씩): 줄 폭이 같아 ⇧·⌫ 는 그대로
-        thirdNormal = []; thirdWide = []; thirdExtra = []
-        for case let key as UIButton in lettersRow3.arrangedSubviews {
-            guard let title = key.accessibilityLabel, let c = title.first,
-                  let width = keyConstraints.first(where: { $0.firstItem === key && $0.firstAttribute == .width }) else { continue }
-            if SymbolLayout.rows[2].contains(c) {
-                thirdNormal.append(width)
-                thirdWide.append(key.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.14, constant: unit(1.4)))
-            } else {
-                // 기호 자판에선 폭 0 + 앞뒤 간격 0 으로 접는다 (isHidden 으로 숨기면 스택 정렬이 꼬여 키가 겹쳤다)
-                thirdNormal.append(width)
-                thirdWide.append(key.widthAnchor.constraint(equalToConstant: 0))
-                thirdExtra.append(key)
-            }
+        // 기호 자판 셋째 줄: 애플처럼 같은 폭 5칸 (z~m 7칸 폭 = 1.4칸씩). 글자 키 폭을 바꿔 끼우던 방식은
+        // 스택 정렬이 꼬여 키가 겹쳤다: 따로 만든 줄을 같은 자리에 겹쳐 두고 번갈아 보인다.
+        let symbolsRow3 = makeRow(SymbolLayout.rows[2].map { (String($0), 1.4) })
+        symbolKeys = []
+        for case let key as UIButton in symbolsRow3.arrangedSubviews {
+            guard let i = letterKeys.firstIndex(where: { $0.button === key }) else { continue }
+            symbolKeys.append(letterKeys.remove(at: i)) // 글자 키 목록(오타 고침·터치 학습)에선 뺀다
+            key.viewWithTag(Self.hintTag)?.removeFromSuperview()
         }
+        let slot = UIView()
+        for row in [lettersRow3, symbolsRow3] {
+            row.translatesAutoresizingMaskIntoConstraints = false
+            slot.addSubview(row)
+        }
+        NSLayoutConstraint.activate([
+            lettersRow3.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
+            lettersRow3.trailingAnchor.constraint(equalTo: slot.trailingAnchor),
+            lettersRow3.topAnchor.constraint(equalTo: slot.topAnchor),
+            lettersRow3.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
+            symbolsRow3.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
+            symbolsRow3.topAnchor.constraint(equalTo: slot.topAnchor),
+            symbolsRow3.bottomAnchor.constraint(equalTo: slot.bottomAnchor),
+        ])
+        symbolsRow3.isHidden = true
+        let thirdRow = UIStackView(arrangedSubviews: [makeKey("⇧", units: side), slot, makeKey("⌫", units: side)])
         thirdRow.distribution = .equalSpacing
         thirdLetters = lettersRow3
+        thirdSymbols = symbolsRow3
         views += [thirdRow, makeRow(rows[3])]
         let stack = KeyStack(arrangedSubviews: views)
         // 일본어를 안 쓰면 오른쪽 반 칸은 누를 수 없는 빈칸: 가까운 키 찾기에서도 뺀다 (그 자리는 ㅣ 로)
-        stack.keys = keyButtons.filter { $0 !== dashKey || dashKey?.isUserInteractionEnabled == true }
+        stack.keys = keyButtons.filter { $0.superview?.isHidden != true && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
         stack.reach = 12 * Self.scale
         stack.sensitive = sensitive
         keyStack = stack
@@ -741,7 +751,7 @@ final class KeyboardViewController: UIInputViewController {
         letterKeys = []
         keyConstraints = []
         (middleKorean, middleJapanese, japaneseLayout) = ([], [], false)
-        (thirdNormal, thirdWide, thirdExtra, appliedShape) = ([], [], [], nil)
+        (symbolKeys, appliedShape) = ([], nil)
         contentHeight?.isActive = false
         contentHeight = nil
         (downAt, keysBefore, gestured, lastInput) = ([:], [:], [], nil)
@@ -1124,6 +1134,9 @@ final class KeyboardViewController: UIInputViewController {
 
     private func relabelKeys() {
         letterKeys.forEach { label($0.button, $0.letter) }
+        for (button, letter) in symbolKeys {
+            button.configuration?.attributedTitle = Self.functionTitle(numbers ? symbol(letter).map(String.init) ?? "" : "", size: 22)
+        }
         if let shiftKey {
             if numbers {
                 shiftKey.configuration?.image = nil
@@ -1194,26 +1207,15 @@ final class KeyboardViewController: UIInputViewController {
                 NSLayoutConstraint.deactivate(ten ? middleKorean : middleJapanese)
                 NSLayoutConstraint.activate(ten ? middleJapanese : middleKorean)
             }
-            if appliedShape?.wide != wide {
-                NSLayoutConstraint.deactivate(wide ? thirdNormal : thirdWide)
-                NSLayoutConstraint.activate(wide ? thirdWide : thirdNormal)
-            }
             appliedShape = (ten, wide)
         }
         let apply = {
-            // 숨기지 않고 폭 0 + 간격 0 으로 접는다 (isHidden 은 제약 바꾸기와 겹치면 스택 정렬이 꼬였다)
+            // 가운데 줄 왼쪽 빈칸은 숨기지 않고 폭 0 + 간격 0 으로 접는다 (스택 안 숨기기는 제약 바꾸기와 겹치면 꼬였다)
             if let spacer = self.middleSpacer, let row = spacer.superview as? UIStackView {
                 row.setCustomSpacing(ten ? 0 : self.shape.gap, after: spacer)
             }
-            if let row = self.thirdLetters {
-                for key in self.thirdExtra {
-                    key.alpha = wide ? 0 : 1
-                    key.isUserInteractionEnabled = !wide
-                    if let i = row.arrangedSubviews.firstIndex(of: key), i > 0 {
-                        row.setCustomSpacing(wide ? 0 : self.shape.gap, after: row.arrangedSubviews[i - 1])
-                    }
-                }
-            }
+            self.thirdLetters?.isHidden = wide
+            self.thirdSymbols?.isHidden = !wide
             keyStack.layoutIfNeeded()
         }
         if let dash = dashKey, animated {
@@ -1222,7 +1224,7 @@ final class KeyboardViewController: UIInputViewController {
             styleDash()
         }
         // 숨은 키·누를 수 없는 칸은 가까운 키 찾기에서 뺀다
-        keyStack.keys = keyButtons.filter { !(thirdExtra.contains($0) && wide) && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
+        keyStack.keys = keyButtons.filter { $0.superview?.isHidden != true && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
         guard changed else { return }
         if animated {
             UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
