@@ -158,6 +158,7 @@ jobs:
       - name: 그림을 로그로
         if: always()
         run: |
+          grep -A40 "Unable to simultaneously" test.log | head -200 || true
           for f in "$RUNNER_TEMP"/shots/*.png; do
             [ -f "$f" ] || continue
             echo "=====SHOT $(basename "$f")"
