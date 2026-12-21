@@ -8,7 +8,7 @@ struct KeyShape: Equatable {
     var height = 1.0, bottom = 0.0, gap = 6.0, rowGap = 54 - 127 / 3.0, radius = 6.0, sideKeys = 1.3, fontScale = 1.0
     /// 추천 막대와 첫 줄 키 사이. iOS 26 이 키보드 위에 두는 여백은 키보드 안에서 잴 수 없어서
     /// (TOPGAP none: 위쪽 칸이 전부 화면 맨 위·전체 높이) 손으로 맞춘다.
-    var barGap = 12.0
+    var barGap = 4.0 // 애플 자판 높이에 가깝게: 막대를 위로 붙인다
     var hue: Double?
 
     /// Settings key, (min, max, step), its path, in the order the app lists them.

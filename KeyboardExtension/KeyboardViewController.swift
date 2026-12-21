@@ -149,7 +149,12 @@ final class KeyboardViewController: UIInputViewController {
     }
     private weak var barView: UIStackView?
 
-    private static let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3, barHeight: CGFloat = 36, clipped: CGFloat = 11 / 3
+    private static let margin: CGFloat = 20 / 3, keyHeight: CGFloat = 127 / 3
+    /// iOS 26 애플 자판과 같게 (기기 화면을 재서 맞춤): 맨 아랫줄도 다른 줄과 같은 높이이고 그 아래 6.5pt 여백.
+    /// 그 전 iOS 는 맨 아랫줄이 11/3pt 잘려 바닥에 붙었다. 막대는 32pt (번역 버튼 30pt 그대로) 로 얇게.
+    private static var clipped: CGFloat { if #available(iOS 26, *) { return 0 }; return 11 / 3 }
+    private static var systemBottom: CGFloat { if #available(iOS 26, *) { return 6.5 }; return 0 }
+    private static var barHeight: CGFloat { if #available(iOS 26, *) { return 32 }; return 36 }
     /// On a full-width iPad keyboard, heights, margins and type are this much bigger (widths follow
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
     /// ponytail: one factor for every iPad size, per-model numbers if one looks off.
@@ -336,7 +341,7 @@ final class KeyboardViewController: UIInputViewController {
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stackTop,
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -shape.bottom),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -shape.bottom - Self.systemBottom * Self.scale),
             bar.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -Self.margin * Self.scale * 2),
             bar.heightAnchor.constraint(equalToConstant: Self.barHeight * Self.scale),
             thirdRow.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -Self.margin * Self.scale * 2),
@@ -350,7 +355,7 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom
+        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
         contentHeight?.isActive = false
         keysHeight = total
         let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
