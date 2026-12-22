@@ -59,8 +59,14 @@ struct KeyShape: Equatable {
 final class TouchCalibration {
     // ponytail: minSamples 6, not 8 — six days of the user's slips gave a key 1–2 samples, so the
     // per-key splay (k hit +37pt right, f/r −36 left) would take a month to kick in at 8; maxShift
-    // caps a bad average at 0.3 of the key, so a lower bar is bounded-safe.
-    static let key = "touchCalibration", minSamples = 6.0, maxShift = 0.3
+    // caps a bad average, so a lower bar is bounded-safe.
+    static let key = "touchCalibration", minSamples = 6.0
+    /// 터치 영역을 옮기는 한도 (키 크기의 배수). 설정에서 10~30%, 기본 20%: 키 사이 틈까지는 쓰고 옆 키는 거의 안 침범한다
+    static let maxShiftKey = "kbTouchShift", maxShiftDefault = 0.2, maxShiftRange = 0.1...0.3
+    static var maxShift: Double {
+        let v = LanguagePreferences.defaults?.object(forKey: maxShiftKey) as? Double ?? maxShiftDefault
+        return min(max(v, maxShiftRange.lowerBound), maxShiftRange.upperBound)
+    }
     private var samples: [Character: (n: Double, x: Double, y: Double)] = [:]
 
     init() {
@@ -81,7 +87,8 @@ final class TouchCalibration {
     /// The learned shift of `key`, for a key `size` big.
     func offset(_ key: Character, size: CGSize) -> CGVector? {
         guard let s = samples[key], s.n >= Self.minSamples else { return nil }
-        func clamp(_ v: Double, _ side: CGFloat) -> CGFloat { CGFloat(min(max(v, -side * Self.maxShift), side * Self.maxShift)) }
+        let limit = Self.maxShift
+        func clamp(_ v: Double, _ side: CGFloat) -> CGFloat { CGFloat(min(max(v, -side * limit), side * limit)) }
         return CGVector(dx: clamp(s.x / s.n, size.width), dy: clamp(s.y / s.n, size.height))
     }
 

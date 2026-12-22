@@ -58,6 +58,22 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(gone("ㅋ", "ㅋ", "ㅋㅋ", "ㅋㅋㅋ", false), false)
     }
 
+    /// 배운 터치 영역은 설정한 한도 (기본 20%) 까지만 옮긴다
+    func testTouchShiftLimit() {
+        let d = LanguagePreferences.defaults
+        let saved = [TouchCalibration.key, TouchCalibration.maxShiftKey].map { ($0, d?.object(forKey: $0)) }
+        defer { for (key, value) in saved { d?.set(value, forKey: key) } }
+        d?.set("k:10:300:-300", forKey: TouchCalibration.key) // 평균 오른쪽 30pt, 위 30pt
+        d?.removeObject(forKey: TouchCalibration.maxShiftKey)
+        let size = CGSize(width: 30, height: 40)
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 6, accuracy: 0.01)
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dy ?? 0, -8, accuracy: 0.01)
+        d?.set(0.1, forKey: TouchCalibration.maxShiftKey)
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 3, accuracy: 0.01)
+        d?.set(0.9, forKey: TouchCalibration.maxShiftKey) // 범위 밖은 30% 로
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 9, accuracy: 0.01)
+    }
+
     /// 오타 후보를 앞뒤 말에 맞게 고른다
     @MainActor func testContext() {
         let model = heuristic.korean, context = KoreanContext.shared
