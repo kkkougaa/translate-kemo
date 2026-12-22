@@ -39,8 +39,23 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(KoreanSpellFix.fix("됬어"), "됐어")
         XCTAssertEqual(KoreanSpellFix.fix("학생이였다"), "학생이었다")
         XCTAssertEqual(KoreanSpellFix.fix("않해"), "안 해")
+        XCTAssertEqual(KoreanSpellFix.fix("처음이예요"), "처음이에요")
+        for word in ["고양이예요", "고양이였다", "아이였어", "사이였는데", "종이예요", "놀이였어요", "민준이였어"] {
+            XCTAssertNil(KoreanSpellFix.fix(word), word) // '이' 로 끝나는 말은 이게 맞다
+        }
         XCTAssertNil(KoreanSpellFix.fix("않아"))
         XCTAssertNil(KoreanSpellFix.fix("안녕"))
+    }
+
+    /// 멈췄다 이어 친 글자를 따로 넣어 본 뒤: 앞 단어가 남아 있는지 (보냈는지)
+    func testWordGoneAfterSend() {
+        let gone = { ProxyClient.wordGone($0, probe: $1, old: $2, now: $3, settled: $4) }
+        XCTAssertEqual(gone("왜", "ㄴ", "왜", "ㄴ", false), true) // 보냈다
+        XCTAssertEqual(gone("왜", "ㄴ", "어 왜", "어 왜ㄴ", false), false) // 그대로 있다
+        XCTAssertNil(gone("왜", "ㄴ", "왜", "왜", true)) // 앱이 아직 안 알려 줬다
+        XCTAssertNil(gone("ㅋ", "ㅋ", "ㅋ", "ㅋ", false)) // 옛 글인지 새 글인지 아직 모른다
+        XCTAssertEqual(gone("ㅋ", "ㅋ", "ㅋ", "ㅋ", true), true)
+        XCTAssertEqual(gone("ㅋ", "ㅋ", "ㅋㅋ", "ㅋㅋㅋ", false), false)
     }
 
     @MainActor func testTwoSlips() {

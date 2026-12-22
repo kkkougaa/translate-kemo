@@ -25,6 +25,25 @@ final class ProxyClient: TextClient {
         marked = ""
     }
 
+    /// 멈췄다 이어 친 첫 글자를 앞 단어와 합치지 않고 따로 넣어 본다 (KeyboardViewController.startCheck)
+    func insertProbe(_ text: String) {
+        insert(text)
+        marked += text
+    }
+    /// 앞 단어는 보내져 없다: 넣어 본 글자만 치는 중이다
+    func adoptProbe(_ text: String) { marked = text; trusted = true }
+    /// 넣어 본 글자까지 화면에 있다고 보고 다음 쓰기를 한다 (앱이 아직 못 따라왔을 수 있어 다시 읽지 않는다)
+    func trustMarked() { trusted = true }
+    private var trusted = false
+
+    /// `word` 뒤에 `probe` 를 넣은 뒤 앱이 알려 준 글 `now` 로 본, 앞 단어가 사라졌는지. nil: 아직 모른다
+    /// (넣기 전 글 `old` 그대로다). `settled`: 앱이 따라올 만큼 기다렸다.
+    nonisolated static func wordGone(_ word: String, probe: String, old: String?, now: String?, settled: Bool) -> Bool? {
+        guard let now, now.hasSuffix(probe) else { return nil }
+        if now.hasSuffix(word + probe), now != old { return false }
+        return now == old && !settled ? nil : true
+    }
+
     init(proxy: UITextDocumentProxy) { self.proxy = proxy }
 
     /// translate-kemo: 패널의 요청 칸에 쓰는 동안엔 글자가 앱 대신 여기로 간다
@@ -134,12 +153,12 @@ final class ProxyClient: TextClient {
     /// cursor moved, another field), the word is left alone; `text` is still typed if the user
     /// is typing on, but not for a commit (the keyboard closing after the focus moved).
     private func replaceMarked(with text: String, typingOn: Bool = false) {
-        defer { marked = "" }
+        defer { marked = ""; trusted = false }
         guard !marked.isEmpty else {
             if !text.isEmpty { insert(text) }
             return
         }
-        if let before = contextBefore(), !before.hasSuffix(marked) {
+        if !trusted, let before = contextBefore(), !before.hasSuffix(marked) {
             TraceLog.write("  stale marked [\(marked)] \(context)")
             if typingOn, !text.isEmpty { insert(text) }
             return

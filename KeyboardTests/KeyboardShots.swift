@@ -5,8 +5,9 @@ import UIKit
 /// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
 /// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
 final class KeyboardShots: XCTestCase {
-    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false, press: [String] = []) throws -> KeyboardViewController {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false, press: [String] = [], mode: KeyboardViewController.FieldMode? = nil) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
+        keyboard.shotsMode = mode
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 297 : 247)) // 키보드 높이 그대로 (남는 칸이 있으면 줄 하나가 늘어나 보였다)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
@@ -70,6 +71,23 @@ final class KeyboardShots: XCTestCase {
         _ = try render("8-cliptools-dark", dark: true, clipTools: true)
         _ = try render("9-numbers", press: ["123"])
         _ = try render("10-symbols", press: ["123", "shift"])
+        _ = try render("11-email", mode: .email)
+        _ = try render("12-numberpad", mode: .number)
+        _ = try render("13-decimalpad", dark: true, mode: .decimal)
+    }
+
+    /// 칸 종류마다 맞는 키가 있다: 숫자판엔 글자 키가 없고, 숫자·기호 칸은 123 자판부터
+    func testFieldModes() throws {
+        func labels(_ k: KeyboardViewController) -> [String] { k.view.allSubviewsForShots.compactMap { ($0 as? UIButton)?.accessibilityLabel } }
+        let pad = labels(try render("0-pad", mode: .number))
+        for d in "0123456789" { XCTAssertTrue(pad.contains(String(d)), "\(d)") }
+        XCTAssertTrue(pad.contains("delete"))
+        XCTAssertFalse(pad.contains("q"))
+        XCTAssertFalse(pad.contains("."))
+        XCTAssertTrue(labels(try render("0-decimal", mode: .decimal)).contains { $0 == "." || $0 == "," })
+        let symbols = try render("0-symbols", mode: .symbols)
+        let q = symbols.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "q" }
+        XCTAssertEqual(q?.configuration?.attributedTitle.map { String($0.characters) }, "1")
     }
 
     /// 키 사이 틈을 눌러도 어느 키든 눌린다 (배경이 완전히 투명하면 기기에서 터치가 사라진다).

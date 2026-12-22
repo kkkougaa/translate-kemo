@@ -1,7 +1,7 @@
 import Foundation
 
 /// 자주 틀리는 한국어 맞춤법 (translate-kemo). 오타 교정(한 키 실수)과 따로, 소리 나는 대로 쓴 말을 고친다.
-/// 스페이스·문장부호에서 바꾸고, 바로 ⌫ 하면 되돌리며 다음부턴 안 바꾼다 (PersonalFixes.veto).
+/// 스페이스·문장부호에서 바꾸고, 막대의 원래 글을 누르거나 지우고 다시 치면 다음부턴 안 바꾼다 (PersonalFixes.veto).
 /// 문맥 없이는 정할 수 없는 것(되/돼 일반, 안/않 일반, 낫/났, 가르치다/가리키다, 바래/바라)은 넣지 않았다.
 enum KoreanSpellFix {
     /// 단어 통째로
@@ -48,6 +48,11 @@ enum KoreanSpellFix {
         ("희안", "희한"), ("역활", "역할"), ("설겆이", "설거지"),
     ]
 
+    /// 받침 있는 말 뒤의 '이였-'·'이예요' 만 틀린 것이다. '이' 로 끝나는 말 (고양이예요, 아이였어, 민준이였어) 은 그게 맞고,
+    /// 글자만 보고는 가를 수 없어서 (고양+이? 학생+이?) 앞말이 이걸로 끝날 때만 고친다.
+    private static let nouns = ["학생", "선생님", "사람", "거짓말", "정말", "진심", "처음", "마지막", "생각", "장난", "농담", "때문",
+                                "무엇", "지금", "오늘", "내일", "것", "뿐", "사실", "행동", "느낌", "마음", "기분", "여러분", "주인공"]
+
     /// 끝말 (단어가 이걸로 끝날 때)
     private static let endings: [(String, String)] = [
         ("이였다", "이었다"), ("이였어", "이었어"), ("이였는데", "이었는데"), ("이였지", "이었지"), ("이였고", "이었고"),
@@ -60,7 +65,7 @@ enum KoreanSpellFix {
         if let w = words[word], w != word { return w }
         var out = word
         for (a, b) in anywhere where out.contains(a) { out = out.replacingOccurrences(of: a, with: b) }
-        for (a, b) in endings where out.hasSuffix(a) && out.count > a.count { out = String(out.dropLast(a.count)) + b; break }
+        for (a, b) in endings where out.hasSuffix(a) && nouns.contains(where: { out.dropLast(a.count).hasSuffix($0) }) { out = String(out.dropLast(a.count)) + b; break }
         out = fixGge(out)
         out = fixAnh(out)
         return out == word ? nil : out

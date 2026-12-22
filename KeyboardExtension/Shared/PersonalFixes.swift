@@ -5,7 +5,7 @@ import Foundation
 /// pair wrong→right. From the third time, the right form is the fix Space puts in and the bar
 /// shows first, as a learned autocorrection (two could be a change of mind: cat → car). Keys (2-set for Korean), not text, so the fix
 /// follows the language. In the App Group ("personalFixes": lines wrong TAB right TAB count).
-/// A fix taken back the moment it landed (⌫ right after) is vetoed: autocorrect() and the bar
+/// A fix undone from the bar, or deleted and retyped as it was, is vetoed: autocorrect() and the bar
 /// stop offering that exact word→fix. Keyed by the applied text, so it covers a learned personal
 /// fix and a built-in autocorrect alike. In the App Group ("vetoedFixes": lines wrong TAB fix).
 enum PersonalFixes {
@@ -69,7 +69,7 @@ enum PersonalFixes {
         (LanguagePreferences.defaults?.string(forKey: vetoKey) ?? "").split(separator: "\n").map(String.init)
     }
 
-    /// The person undid word→fix the instant it was applied: don't offer it again.
+    /// The person undid word→fix (the bar's original, or retyped as it was): don't offer it again.
     /// ponytail: one veto suppresses the exact pair for good (record() does not clear it); to bring
     /// it back, clear the keyboard's data. Add app-side list management if it proves too sticky.
     static func veto(wrong: String, fix: String) {
