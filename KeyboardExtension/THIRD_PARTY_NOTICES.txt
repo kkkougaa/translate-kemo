@@ -30,6 +30,12 @@ SOFTWARE.
 
 ■ FrequencyWords (Korean vocabulary, ko_full) — Hermit Dave — CC BY-SA 4.0 — https://github.com/hermitdave/FrequencyWords
 
+■ Korean word pair counts (korean_context.bin; counts only, no text), from:
+  OpenSubtitles 2018 (OPUS, P. Lison and J. Tiedemann, 2016) — http://www.opensubtitles.org/, via huggingface.co/datasets/sentence-transformers/parallel-sentences-opensubtitles
+  Bluesky Korean Multi-Turn Conversations — huggingface.co/datasets/Human-Convs/Bluesky-Korean-Multi-Turn-Conversations
+  Chatbot_data — Copyright (c) 2018 songys — MIT License — https://github.com/songys/Chatbot_data
+  Naver sentiment movie corpus (nsmc) — CC0 1.0 — https://github.com/e9t/nsmc
+
 ■ Webster's Second International (web2, the English spelling list english_spelling.txt) — public domain
 
 ■ Mozc dictionary (mozc.dic, Japanese kana-kanji conversion; Android and Windows) — BSD 3-Clause and the dictionary sources' licenses, in full in mozc.dic.LICENSE.txt — https://github.com/google/mozc

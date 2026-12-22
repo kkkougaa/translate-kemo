@@ -86,6 +86,11 @@ public enum Resources {
         url("english_spelling.txt", development: packageRoot.appendingPathComponent("Sources/SeamtypeCore/Data/english_spelling.txt"))
     }
 
+    /// translate-kemo: 이어진 한국어 단어 짝의 수 (KoreanContext; tools/build_korean_context.py)
+    public static var koreanContext: URL? {
+        url("korean_context.bin", development: packageRoot.appendingPathComponent("Sources/SeamtypeCore/Data/korean_context.bin"))
+    }
+
     /// Korean words seen in sentences, with counts (Tatoeba; build_korean_words.py).
     public static var koreanWords: URL? {
         url("korean_words.txt", development: packageRoot.appendingPathComponent("Sources/SeamtypeCore/Data/korean_words.txt"))

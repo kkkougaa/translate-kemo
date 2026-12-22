@@ -14,6 +14,8 @@ import UIKit
 struct Suggestions: Equatable {
     var words: [String] = []
     var autocorrect: String?
+    /// 한국어 오타의 고칠 후보 전부, 앞말로 보아 그럴듯한 순 (뒷말까지 보고 다시 고를 때 쓴다)
+    var fixes: [String] = []
     /// Each word's keys (a Korean word's 2-set keys), to tell which key a pick swapped.
     var keys: [String: String] = [:]
 
@@ -83,7 +85,8 @@ struct Suggestions: Equatable {
         return out
     }
 
-    static func korean(word: String, keys: String, model: KoreanModel) -> Suggestions {
+    /// `before`: 바로 앞 단어 (KoreanContext.lastWord). 오타일 때만 묻는다.
+    static func korean(word: String, keys: String, model: KoreanModel, before: () -> String = { KoreanContext.start }) -> Suggestions {
         // iOS's lexicon knows words our lists miss (눌려 was "fixed" to 물려, 버그를 to 버스를):
         // a word it can complete, or completes to itself, is a word, not a typo.
         let range = NSRange(location: 0, length: (word as NSString).length)
@@ -91,39 +94,57 @@ struct Suggestions: Equatable {
         let completions = Array(known.filter { $0 != word }.prefix(2))
         guard word.count >= 2, !model.isVocabularyWord(word), known.isEmpty, !hasKnownStem(word, model),
               HangulComposer.compose(keys: keys)?.isBroken == false else { return Suggestions(words: completions) }
-        // Fixes ranked: a word seen in real text first, then by how common its syllables are.
+        // 앞말에 어울리고 자주 쓰는 말부터 (자료 파일이 없으면 예전처럼 음절이 흔한 순)
         var keysOf: [String: String] = [:]
         for k in oneSlip(keys) { if let w = HangulComposer.compose(keys: k)?.text, keysOf[w] == nil { keysOf[w] = k } }
-        let fixes = keysOf.keys
-            .filter { $0.count == word.count && model.isVocabularyWord($0) }
+        let words = keysOf.keys.filter { $0.count == word.count && model.isVocabularyWord($0) }
+        let context = KoreanContext.shared, previous = words.count > 1 && context.isAvailable ? before() : ""
+        let score = previous.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: words.map { ($0, context.score($0, before: previous, model: model)) })
+        let fixes = words
             .sorted { a, b in
+                if let sa = score[a], let sb = score[b], sa != sb { return sa > sb }
                 let (ka, kb) = (model.isKnownWord(a), model.isKnownWord(b))
                 if ka != kb { return ka }
                 let (sa, sb) = (syllableScore(a, model), syllableScore(b, model))
                 return sa != sb ? sa > sb : a < b
             }
-        return Suggestions(words: Array(fixes.prefix(2)), autocorrect: fixes.first, keys: keysOf)
+        return Suggestions(words: Array(fixes.prefix(2)), autocorrect: fixes.first, fixes: fixes, keys: keysOf)
     }
 
+    /// 뒷말까지 보니 앞서 고른 `current` 보다 훨씬 어울리는 후보 (이미 써 넣은 글을 바꾸는 것이라 차이가 클 때만)
+    static func better(than current: String, among fixes: [String], before: String, after: String, model: KoreanModel) -> String? {
+        let context = KoreanContext.shared
+        guard context.isAvailable else { return nil }
+        let score = { (word: String) in context.score(word, before: before, after: after, model: model) }
+        guard let best = fixes.map({ ($0, score($0)) }).max(by: { $0.1 < $1.1 }), best.0 != current,
+              best.1 - score(current) > reviewMargin else { return nil }
+        return best.0
+    }
+    static let reviewMargin = 0.5 // 채점: 맞게 바꾼 것 10 대 틀리게 바꾼 것 1
+
     /// translate-kemo: 두 군데 틀린 한국어 (스페이스에서만, 한 군데 실수로 못 찾았을 때).
-    /// 옆 키·순서 바뀜·한 번 더 눌림을 두 번 겹쳐 만든 단어 중 자막에 많이 나온 것 하나.
+    /// 옆 키·순서 바뀜·한 번 더 눌림을 두 번 겹쳐 만든 단어 중 앞말에 어울리고 많이 쓰는 것 하나.
     /// 너무 드문 단어(30번 미만)로는 안 바꾼다. 키 3~10개만 (길면 경우가 너무 많아 느려진다).
     /// 너무 고쳐서(장음 → 방금, 오타가 → 노아가) 조건을 세게: 친 글자에 실제로 거의 안 쓰는 음절이
     /// 있을 때만 (장·음·오·타·가처럼 흔한 음절로만 된 건 사전에 없어도 안 고친다), 조사·어미를 떼면
     /// 아는 낱말이면 안 고친다, iOS 사전이 아는 낱말도 안 고친다.
-    static func koreanTwoSlips(word: String, keys: String, model: KoreanModel) -> String? {
+    static func koreanTwoSlips(word: String, keys: String, model: KoreanModel, before: String = KoreanContext.start) -> String? {
         guard (3...10).contains(keys.count), word.count >= 2, !model.isVocabularyWord(word),
               word.contains(where: { isOdd($0, model) }), !hasKnownStem(word, model),
               HangulComposer.compose(keys: keys)?.isBroken == false else { return nil }
         let range = NSRange(location: 0, length: (word as NSString).length)
         guard (checker.completions(forPartialWordRange: range, in: word, language: "ko_KR") ?? []).isEmpty else { return nil }
         var seen = Set<String>([keys])
-        var best: (word: String, count: Int)?
+        var best: (word: String, score: Double)?
+        let context = KoreanContext.shared
+        var tried = Set<String>()
         for k1 in oneSlip(keys) where seen.insert(k1).inserted {
             for k2 in oneSlip(k1) where seen.insert(k2).inserted {
                 guard let w = HangulComposer.compose(keys: k2), w.strayJamo.isEmpty, w.text.count == word.count else { continue }
                 let n = model.vocabularyCount(w.text)
-                if n >= 30, n > (best?.count ?? 0) { best = (w.text, n) }
+                guard n >= 30, tried.insert(w.text).inserted else { continue }
+                let score = context.isAvailable ? context.score(w.text, before: before, model: model) : log(Double(n))
+                if score > (best?.score ?? -.infinity) { best = (w.text, score) }
             }
         }
         return best?.word

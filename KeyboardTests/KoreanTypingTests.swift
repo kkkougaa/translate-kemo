@@ -58,6 +58,20 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(gone("ㅋ", "ㅋ", "ㅋㅋ", "ㅋㅋㅋ", false), false)
     }
 
+    /// 오타 후보를 앞뒤 말에 맞게 고른다
+    @MainActor func testContext() {
+        let model = heuristic.korean, context = KoreanContext.shared
+        XCTAssertTrue(context.isAvailable) // 자료 파일이 있다
+        XCTAssertEqual(KoreanContext.lastWord(of: "ㅋㅋ 나는 "), "나는")
+        XCTAssertEqual(KoreanContext.lastWord(of: "응. "), KoreanContext.start)
+        XCTAssertGreaterThan(context.score("만날", before: "내일은", model: model), context.score("만일", before: "내일은", model: model))
+        XCTAssertGreaterThan(context.score("힘이", before: "갈수록", model: model), context.score("신이", before: "갈수록", model: model))
+        // 뒷말까지 보고 앞 단어를 다시 고른다
+        XCTAssertEqual(Suggestions.better(than: "다리가", among: ["다리가", "거리가"], before: "^", after: "먼데", model: model), "거리가")
+        XCTAssertEqual(Suggestions.better(than: "잡기", among: ["잡기", "잡길"], before: "단단히", after: "바랄게요", model: model), "잡길")
+        XCTAssertNil(Suggestions.better(than: "거리가", among: ["다리가", "거리가"], before: "^", after: "먼데", model: model))
+    }
+
     @MainActor func testTwoSlips() {
         let model = heuristic.korean
         // 흔한 음절로만 된 진짜 낱말·조사 붙은 말은 안 고친다 (장음 → 방금, 오타가 → 노아가 였다)

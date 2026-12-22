@@ -200,6 +200,7 @@ targets:
         script: |
           out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
           cp "$SRCROOT"/Vendor/SeamtypeCore/Sources/SeamtypeCore/Data/*.txt "$out/"
+          cp "$SRCROOT"/Vendor/SeamtypeCore/Sources/SeamtypeCore/Data/korean_context.bin "$out/"
           rm -rf "$out/Dictionary"
           cp -R "${BUILD_DIR%/Build/*}/SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/Dictionary" "$out/"
         basedOnDependencyAnalysis: false

@@ -727,7 +727,7 @@ final class KeyboardViewController: UIInputViewController {
            !textDocumentProxy.hasText, (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty {
             lastTyped = nil
             translated = nil
-            (offer, lastFix) = (nil, nil)
+            (offer, lastFix, review) = (nil, nil, nil)
             // 보낸 뒤 새 메시지: 앞 메시지의 언어 흐름도 끊는다. 안 끊으면 영어로 끝난 메시지 다음 메시지가
             // 계속 영어 쪽으로 기울어 "대화가 영어로 쳐졌다" (치던 단어가 없으면 아래 resetIfMovedAway 가 안 돌아서)
             if Self.session != nil {
@@ -1343,6 +1343,7 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         offer = nil
+        let earlier = review
         let key: InputSession.Key
         switch title {
         case "⇧":
@@ -1422,6 +1423,10 @@ final class KeyboardViewController: UIInputViewController {
         if resumed, case .letter(let c) = key, startCheck(c, touch: touch) { return }
         let before = session.keys
         send(key, touch: touch)
+        if case .printable = key, let earlier {
+            if review?.at == earlier.at { review = nil }
+            reviewEarlier(earlier)
+        }
         // 변환 버튼으로 바꾼 게 학습됐으면 (rladPwns → 김예준) 학습 기록에도
         if case .cycle = key, let learned = session.learned, !sensitive {
             let keys = before.isEmpty ? (lastTyped?.keys ?? "") : before
@@ -1480,7 +1485,7 @@ final class KeyboardViewController: UIInputViewController {
             client.forgetMarked()
             session.commitForNewContext(client: nil)
             forgetTouches()
-            (lastTyped, lastFix, offer) = (nil, nil, nil)
+            (lastTyped, lastFix, offer, review) = (nil, nil, nil, nil)
             latinRun = 0; japaneseInRun = false
             setLatinFace(false); setJapaneseLayout(false)
             keysBefore = keysBefore.mapValues { _ in "" }
@@ -1618,16 +1623,13 @@ final class KeyboardViewController: UIInputViewController {
     /// 바로 앞에 넣은 단어 (뒤에 붙은 띄어쓰기·문장부호 하나까지는 그대로 두고) 를 `text` 로 바꾼다.
     /// 그 단어가 커서 앞에 그대로 있을 때만.
     private func swapLast(_ word: String, with text: String) -> Bool {
-        guard client.sink == nil, session.keys.isEmpty, let ctx = textDocumentProxy.documentContextBeforeInput else { return false }
+        guard let ctx = textDocumentProxy.documentContextBeforeInput else { return false }
         var tail = ""
         if !ctx.hasSuffix(word) {
             guard let last = ctx.last, last == " " || Self.wordEnds.contains(String(last)), ctx.dropLast().hasSuffix(word) else { return false }
             tail = String(last)
         }
-        session.commitForNewContext(client: nil) // 엔진이 기억하는 앞 단어와 달라진다
-        for _ in 0..<(word.count + tail.count) { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(text + tail)
-        return true
+        return swap(word + tail, with: text + tail)
     }
 
     /// 단어를 고쳐 넣고, 막대에 원래 글을 띄운다 (누르면 되돌리고 다음부턴 안 고친다).
@@ -1711,7 +1713,8 @@ final class KeyboardViewController: UIInputViewController {
         // 한 군데 실수로 못 찾은 한국어는 두 군데까지 (스페이스에서만 찾아서 치는 동안엔 안 느려진다)
         let twoSlips = Self.preferences?.autocorrect != false && session.lastTrace?.decision.language == .korean
             && current?.autocorrect == nil && personalFix() == nil
-            ? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
+            ? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean,
+                                         before: KoreanContext.lastWord(of: prefix))
             : nil
         // 배운 고침이라도 친 게 사전에 있는 말이면 스페이스로는 안 바꾼다 (후보 줄 맨 앞에만)
         let learned = personalFix().flatMap { Suggestions.isRealWord(word, korean: heuristic.korean) ? nil : $0 }
@@ -1720,7 +1723,45 @@ final class KeyboardViewController: UIInputViewController {
             TraceLog.write("AUTOCORRECT \(word) → \(fix)")
             if !sensitive { SlipLog.write("FIX \(word) → \(fix)") }
             applyFix(word, fix, suppress: true, prefix: prefix)
+            if learned == nil, let fixes = current?.fixes, fixes.count > 1, fixes.contains(fix) {
+                review = (word, fix, fixes, KoreanContext.lastWord(of: prefix), CACurrentMediaTime())
+            }
         }
+    }
+
+    /// 방금 오타를 고친 한국어 단어: 다음 단어까지 치면 뒷말도 보고 한 번 더 고른다
+    private var review: (typed: String, fix: String, fixes: [String], before: String, at: CFTimeInterval)?
+
+    /// 다음 단어를 막 끝냈다: 앞 단어의 고침이 뒷말과 안 어울리고 훨씬 나은 후보가 있으면 바꾼다.
+    /// 커서 앞이 정확히 "고친 단어 + 띄어쓰기 + 다음 단어 + 띄어쓰기·문장부호" 일 때만.
+    private func reviewEarlier(_ r: (typed: String, fix: String, fixes: [String], before: String, at: CFTimeInterval)) {
+        guard client.sink == nil, session.keys.isEmpty, !sensitive, CACurrentMediaTime() - r.at < 30,
+              let ctx = textDocumentProxy.documentContextBeforeInput, let end = ctx.last,
+              end == " " || Self.wordEnds.contains(String(end)) else { return }
+        let next = KoreanContext.lastWord(of: String(ctx.dropLast()))
+        guard next != KoreanContext.start, ctx.hasSuffix(r.fix + " " + next + String(end)),
+              let better = Suggestions.better(than: r.fix, among: r.fixes, before: r.before, after: next, model: heuristic.korean),
+              !PersonalFixes.isVetoed(wrong: r.typed, fix: better) else { return }
+        let tail = " " + next + String(end)
+        guard swap(r.fix + tail, with: better + tail) else { return }
+        SlipLog.write("REVIEW \(r.typed) → \(r.fix) → \(better)")
+        if offer == nil {
+            offer = ("“\(r.fix)”", { [unowned self] in
+                guard swap(better + tail, with: r.fix + tail) else { return }
+                PersonalFixes.veto(wrong: r.typed, fix: better)
+            })
+        }
+        refreshCandidates()
+    }
+
+    /// 커서 바로 앞의 `old` 를 `new` 로
+    private func swap(_ old: String, with new: String) -> Bool {
+        guard client.sink == nil, session.keys.isEmpty,
+              textDocumentProxy.documentContextBeforeInput?.hasSuffix(old) == true else { return false }
+        session.commitForNewContext(client: nil) // 엔진이 기억하는 앞 단어와 달라진다
+        for _ in 0..<old.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(new)
+        return true
     }
 
     /// 지우고 똑같이 다시 친 단어의 다른 언어 (영어 ↔ 한국어) 를 막대에 띄운다. 누르면 바꾸고 엔진에 기억시킨다
@@ -2087,7 +2128,9 @@ final class KeyboardViewController: UIInputViewController {
         switch trace.decision.language {
         case .korean:
             let typed = HangulComposer.compose(keys: session.keys)?.text ?? word
-            return (typed, .korean(word: typed, keys: session.keys, model: heuristic.korean))
+            return (typed, .korean(word: typed, keys: session.keys, model: heuristic.korean, before: { [unowned self] in
+                KoreanContext.lastWord(of: String((client.sink?.text ?? textDocumentProxy.documentContextBeforeInput ?? "").dropLast(word.count)))
+            }))
         case .english:
             return (session.keys, .english(word: session.keys, model: heuristic.english,
                                            complete: Self.preferences?.suggestions != false,
