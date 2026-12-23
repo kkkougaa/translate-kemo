@@ -1,5 +1,4 @@
 import UIKit
-import SeamtypeCore
 import XCTest
 
 /// 라인처럼 보낸 뒤에도 옛 글을 알려 주는 입력칸: 우리가 쓰면 잠깐은 iOS 의 짐작 (옛 글 + 쓴 글) 을, 조금 뒤에 진짜 글을 준다.

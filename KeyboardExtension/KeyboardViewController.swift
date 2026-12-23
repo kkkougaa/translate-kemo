@@ -1509,7 +1509,11 @@ final class KeyboardViewController: UIInputViewController {
     /// 확인을 끝낸다: 잠깐씩 다시 볼 때, 또는 글자가 아닌 일이 바로 이어질 때 (`now`).
     private func settleCheck(_ how: Settle) {
         guard let c = check else { return }
-        let waited = CACurrentMediaTime() - c.at, now = textDocumentProxy.documentContextBeforeInput
+        // 앱은 우리가 마지막으로 쓴 뒤에야 진짜 글을 알려 준다: 첫 글자가 아니라 마지막에 쓴 때부터 잰다
+        // (빨리 이어 치면 진짜 글이 오기 전에 결론을 냈다). 쉬지 않고 쳐도 1초면 끝낸다
+        let total = CACurrentMediaTime() - c.at
+        let waited = total > 1 ? total : CACurrentMediaTime() - max(client.lastWriteAt, c.at)
+        let now = textDocumentProxy.documentContextBeforeInput
         guard c.separate else { // 합쳐 놓고 지켜보는 중
             let gone = ProxyClient.prefixGone(c.prefix, word: client.marked, now: now) == true
             if gone || how == .now || waited > 0.4 { check = nil }
