@@ -1,3 +1,4 @@
+import SeamtypeCore
 import UIKit
 import XCTest
 
@@ -42,6 +43,13 @@ private final class LineField: NSObject, UITextDocumentProxy {
 /// 채팅: 보낸 메시지의 끝 글자가 다음 메시지 앞에 딸려 오지 않고, 그냥 쉬었다 쳐도 글자가 갈라지지 않는다.
 @MainActor
 final class ChatSendTests: XCTestCase {
+    /// 앱처럼 일본어 사전도 쓴다 (테스트 번들엔 없어서, 빌드가 받아 둔 것을 가리킨다)
+    override class func setUp() {
+        super.setUp()
+        Resources.directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("build/SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage")
+    }
+
     private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
     /// `first` 를 치고, (보내고), 마지막 글자에서 `gap` 초 뒤에 `next` 를 친 칸의 글. 대문자는 시프트를 누른다.
@@ -94,6 +102,7 @@ final class ChatSendTests: XCTestCase {
     func testJapaneseCompletion() throws {
         let field = LineField(), keyboard = KeyboardViewController()
         keyboard.testProxy = field
+        XCTAssertNotNil(Resources.japaneseDictionary, "일본어 사전")
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 247))
         window.rootViewController = keyboard
         window.makeKeyAndVisible()
@@ -104,7 +113,7 @@ final class ChatSendTests: XCTestCase {
         let titles = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.map { b in
             (b, b.configuration?.attributedTitle.map { String($0.characters) } ?? b.configuration?.title ?? b.currentTitle ?? "")
         }
-        let button = try XCTUnwrap(titles.first { $0.1 == "ありがとうございます" }?.0, "추천: \(titles.map(\.1))")
+        let button = try XCTUnwrap(titles.first { $0.1 == "ありがとうございます" }?.0, "추천: \(titles.map(\.1).filter { $0.count > 1 })")
         button.sendActions(for: .touchDown)
         button.sendActions(for: .touchUpInside)
         wait(0.3)
