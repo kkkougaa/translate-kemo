@@ -10,6 +10,9 @@ public struct ConversionCandidate: Equatable, Sendable {
     /// A completion of the reading (ゆーちゅ → YouTube) rather than a conversion of it: offered
     /// in the candidate list, never shown by live conversion.
     public var isPrediction = false
+    /// translate-kemo: a completion likelier than any conversion of the reading (おねが: お願い before
+    /// 尾根が); the bar shown while typing lists it first. Space still starts from the conversion.
+    public var leads = false
 
     public init(text: String, kanaCount: Int, isPrediction: Bool = false) {
         self.text = text
@@ -51,7 +54,7 @@ public final class AzooKeyConverter: JapaneseConverter {
         try? FileManager.default.createDirectory(at: memory, withIntermediateDirectories: true)
         options = ConvertRequestOptions(
             N_best: nBest,
-            requireJapanesePrediction: false,
+            requireJapanesePrediction: true,
             requireEnglishPrediction: false,
             keyboardLanguage: .ja_JP,
             englishCandidateInRoman2KanaInput: false,
@@ -76,12 +79,33 @@ public final class AzooKeyConverter: JapaneseConverter {
         let result = converter.requestCandidates(text, options: options)
         var seen = Set<String>()
         var out: [ConversionCandidate] = []
+        var predicted: [ConversionCandidate] = []
         lastCandidates = [:]
         for c in result.mainResults where !c.text.isEmpty && seen.insert(c.text + "\u{0}\(c.correspondingCount)").inserted {
+            // translate-kemo: more reading than was typed: a completion (とうきょ → 東京). It isn't ranked with
+            // the conversions, so Space converts as before.
+            if c.correspondingCount >= kana.count, c.data.reduce(0, { $0 + $1.ruby.count }) > kana.count {
+                var word = ConversionCandidate(text: c.text, kanaCount: kana.count, isPrediction: true)
+                word.leads = out.isEmpty
+                predicted.append(word)
+                lastCandidates[Self.key(c.text, kana.count)] = c
+                continue
+            }
             out.append(ConversionCandidate(text: c.text, kanaCount: min(c.correspondingCount, kana.count)))
             lastCandidates[Self.key(c.text, min(c.correspondingCount, kana.count))] = c
         }
         out = rerank(out, kanaCount: kana.count)
+        // translate-kemo: whole phrases (ありがとうござ → ありがとうございます) before the engine's words
+        let phrases = JapanesePhrases.completions(of: kana).map { head, text in
+            var phrase = ConversionCandidate(text: convertedHead(head) + text, kanaCount: kana.count, isPrediction: true)
+            phrase.leads = true
+            return phrase
+        }
+        predicted.removeAll { p in phrases.contains { $0.text == p.text || JapanesePhrases.isCut(p.text, of: $0.text) } }
+        // three kana in, the word comes first (ありが → ありがとう), then the phrase
+        let words = kana.count < 4 ? predicted.prefix(1).filter(\.leads) : []
+        predicted = words + phrases + predicted.dropFirst(words.count)
+        out.insert(contentsOf: predicted, at: min(1, out.count))
         // The reading itself, in hiragana and katakana, is always available.
         for plain in [kana, RomajiComposer.katakana(kana)] where !out.contains(where: { $0.text == plain && $0.kanaCount == kana.count }) {
             out.append(ConversionCandidate(text: plain, kanaCount: kana.count))
@@ -90,6 +114,15 @@ public final class AzooKeyConverter: JapaneseConverter {
         // text (the better-ranked coverage).
         var shown = Set<String>()
         return out.filter { shown.insert($0.text).inserted }
+    }
+
+    /// The best conversion of what comes before a phrase (ほんとうに → 本当に).
+    private func convertedHead(_ head: String) -> String {
+        guard !head.isEmpty else { return "" }
+        var text = ComposingText()
+        text.insertAtCursorPosition(head, inputStyle: .direct)
+        return converter.requestCandidates(text, options: options).mainResults
+            .first { $0.correspondingCount == head.count && $0.data.reduce(0, { $0 + $1.ruby.count }) == head.count }?.text ?? head
     }
 
     private static func key(_ text: String, _ kanaCount: Int) -> String { text + "\u{0}\(kanaCount)" }

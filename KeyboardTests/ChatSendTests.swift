@@ -90,6 +90,27 @@ final class ChatSendTests: XCTestCase {
         XCTAssertEqual(chat("zz", "zz", gap: 0.4, send: true), "ㅋㅋ")
     }
 
+    /// 일본어 앞부분만 쳐도 끝까지 이은 말이 추천에 뜨고, 누르면 그 말만 들어간다
+    func testJapaneseCompletion() throws {
+        let field = LineField(), keyboard = KeyboardViewController()
+        keyboard.testProxy = field
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 247))
+        window.rootViewController = keyboard
+        window.makeKeyAndVisible()
+        wait(0.3)
+        for c in "arigatougoza" { keyboard.tap(String(c)); wait(0.05) }
+        wait(1)
+        XCTAssertEqual(field.real, "ありがとうござ")
+        let titles = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.map { b in
+            (b, b.configuration?.attributedTitle.map { String($0.characters) } ?? b.configuration?.title ?? b.currentTitle ?? "")
+        }
+        let button = try XCTUnwrap(titles.first { $0.1 == "ありがとうございます" }?.0, "추천: \(titles.map(\.1))")
+        button.sendActions(for: .touchDown)
+        button.sendActions(for: .touchUpInside)
+        wait(0.3)
+        XCTAssertEqual(field.real, "ありがとうございます")
+    }
+
     func testPauseKeepsWordTogether() {
         for gap in [0.2, 0.4, 0.7] {
             XCTAssertEqual(chat("go", "Tek", gap: gap, send: false), "했다", "\(gap)초 쉬고")

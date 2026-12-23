@@ -601,7 +601,9 @@ extension InputSession {
         guard conversion == nil, converter != nil, !keys.isEmpty,
               forced == .japanese || (forced == nil && previewLanguage == .japanese) else { return [] }
         let kana = japaneseReading(partial: false)
-        return kana.isEmpty ? [] : conversionCandidates(for: kana)
+        guard !kana.isEmpty else { return [] }
+        let candidates = conversionCandidates(for: kana)
+        return candidates.filter(\.leads) + candidates.filter { !$0.leads }
     }
 
     /// REA (iOS): picks one of `typingCandidates`, as Space then a tap on it would.
