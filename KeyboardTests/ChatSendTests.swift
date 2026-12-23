@@ -1,0 +1,97 @@
+import UIKit
+import SeamtypeCore
+import XCTest
+
+/// 라인처럼 보낸 뒤에도 옛 글을 알려 주는 입력칸: 우리가 쓰면 잠깐은 iOS 의 짐작 (옛 글 + 쓴 글) 을, 조금 뒤에 진짜 글을 준다.
+private final class LineField: NSObject, UITextDocumentProxy {
+    var real = "", shown = "", lag = 0.08
+    var notify: () -> Void = {}
+    private var writes = 0
+
+    private func wrote() {
+        writes += 1
+        let n = writes
+        DispatchQueue.main.asyncAfter(deadline: .now() + lag) { [self] in
+            guard n == writes else { return }
+            shown = real
+            notify()
+        }
+    }
+    func insertText(_ text: String) { real += text; shown += text; wrote() }
+    func deleteBackward() {
+        if !real.isEmpty { real.removeLast() }
+        if !shown.isEmpty { shown.removeLast() }
+        wrote()
+    }
+    /// 보내기: 칸은 비지만 키보드가 보는 글은 그대로다
+    func send(notifies: Bool) {
+        writes += 1
+        real = ""
+        if notifies { notify() }
+    }
+    var documentContextBeforeInput: String? { shown }
+    var documentContextAfterInput: String? { nil }
+    var selectedText: String? { nil }
+    var documentInputMode: UITextInputMode? { nil }
+    let documentIdentifier = UUID()
+    var hasText: Bool { !shown.isEmpty }
+    func adjustTextPosition(byCharacterOffset offset: Int) {}
+    func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
+    func unmarkText() {}
+}
+
+/// 채팅: 보낸 메시지의 끝 글자가 다음 메시지 앞에 딸려 오지 않고, 그냥 쉬었다 쳐도 글자가 갈라지지 않는다.
+@MainActor
+final class ChatSendTests: XCTestCase {
+    private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+    /// `first` 를 치고, (보내고), 마지막 글자에서 `gap` 초 뒤에 `next` 를 친 칸의 글. 대문자는 시프트를 누른다.
+    private func chat(_ first: String, _ next: String, gap: Double, send: Bool, notifies: Bool = false, lag: Double = 0.08, speed: Double = 0.1) -> String {
+        let field = LineField(), keyboard = KeyboardViewController()
+        field.lag = lag
+        keyboard.testProxy = field
+        field.notify = { [weak keyboard] in keyboard?.textDidChange(nil) }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 247))
+        window.rootViewController = keyboard
+        window.makeKeyAndVisible()
+        keyboard.view.layoutIfNeeded()
+        wait(0.3)
+        func type(_ keys: String) {
+            for (i, c) in keys.enumerated() {
+                if i > 0 { wait(speed) }
+                if c.isUppercase { keyboard.tap("⇧") }
+                keyboard.tap(c == " " ? "space" : c.lowercased())
+            }
+        }
+        type(first)
+        wait(gap * 0.7)
+        if send { field.send(notifies: notifies) }
+        wait(gap * 0.3)
+        type(next)
+        wait(0.7)
+        window.isHidden = true
+        window.rootViewController = nil
+        return field.real
+    }
+
+    func testSentWordDoesNotComeBack() {
+        for gap in [0.28, 0.4, 0.7] {
+            for notifies in [false, true] {
+                XCTAssertEqual(chat("dho", "sk", gap: gap, send: true, notifies: notifies), "나", "한 단어, \(gap)초, 알림 \(notifies)")
+                XCTAssertEqual(chat("dj dho", "sk", gap: gap, send: true, notifies: notifies), "나", "두 단어, \(gap)초, 알림 \(notifies)")
+            }
+        }
+        XCTAssertEqual(chat("dj dho", "sk", gap: 0.2, send: true), "나", "아주 빠르게")
+        XCTAssertEqual(chat("dho", "sksms", gap: 0.4, send: true, speed: 0.05), "나는", "보내고 아주 빠르게 이어 치기")
+        XCTAssertEqual(chat("dho", "sksms", gap: 0.4, send: true, lag: 0.15, speed: 0.05), "나는", "느린 앱")
+        XCTAssertEqual(chat("zz", "zz", gap: 0.4, send: true), "ㅋㅋ")
+    }
+
+    func testPauseKeepsWordTogether() {
+        for gap in [0.2, 0.4, 0.7] {
+            XCTAssertEqual(chat("go", "Tek", gap: gap, send: false), "했다", "\(gap)초 쉬고")
+            XCTAssertEqual(chat("dj go", "Tek", gap: gap, send: false), "어 했다", "\(gap)초 쉬고")
+        }
+        XCTAssertEqual(chat("go", "Tek dj", gap: 0.4, send: false, lag: 0.15, speed: 0.05), "했다 어", "느린 앱")
+    }
+}

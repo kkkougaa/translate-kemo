@@ -8,6 +8,9 @@ import UIKit
 /// Japanese converts to kanji with Space (AzooKey); the bar above the keys shows the candidates.
 final class KeyboardViewController: UIInputViewController {
     private lazy var client = ProxyClient(proxy: textDocumentProxy)
+    /// 테스트용: 앱의 입력칸 흉내
+    var testProxy: UITextDocumentProxy?
+    override var textDocumentProxy: UITextDocumentProxy { testProxy ?? super.textDocumentProxy }
     /// The engine is shared by every controller: iOS keeps old keyboard controllers alive (each
     /// coming up of the keyboard made a new one, +1-2 MB each on device), so a controller holds
     /// only its keys, and drops them when it goes off screen (azooKey keeps all but the controller
@@ -688,6 +691,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         if check != nil { return } // 확인 중: pollCheck 가 본다 (여기서 바로 쓰면 뒤따르는 알림이 옛 글로 단어를 끊는다)
+        // 글을 쓴 직후 (0.5초 안) 라도 메아리치곤 늦은 알림: 치자마자 보냈을 수 있다 → 다음 글자는 확인하고 합친다
+        if !client.marked.isEmpty, client.sink == nil, CACurrentMediaTime() - client.lastWriteAt > 0.15 { suspectAt = CACurrentMediaTime() }
         // 우리가 쓴 게 아닌 변화 (앱이 보내고 칸을 비움 등). 라인은 보낸 뒤에도 앞 글을 그대로 알려 줘서 (옛 글)
         // 화면을 다시 읽어서는 못 알아봤다 → 알림 자체를 믿고, 치던 단어와 앞 문장 흐름을 끝낸다.
         // 그래야 다음 글자가 보낸 메시지 끝 글자와 합쳐지지 않는다 (했다 → 보냄 → ㄹ 이 "달" 로).
@@ -726,7 +731,6 @@ final class KeyboardViewController: UIInputViewController {
         if client.sink == nil, CACurrentMediaTime() - lastDeleteAt > 1.5, CACurrentMediaTime() - client.lastWriteAt > 0.6,
            !textDocumentProxy.hasText, (textDocumentProxy.documentContextBeforeInput ?? "").isEmpty {
             lastTyped = nil
-            translated = nil
             (offer, lastFix, review) = (nil, nil, nil)
             // 보낸 뒤 새 메시지: 앞 메시지의 언어 흐름도 끊는다. 안 끊으면 영어로 끝난 메시지 다음 메시지가
             // 계속 영어 쪽으로 기울어 "대화가 영어로 쳐졌다" (치던 단어가 없으면 아래 resetIfMovedAway 가 안 돌아서)
@@ -1314,21 +1318,22 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     func tap(_ title: String, touch: CGPoint? = nil) {
-        settleCheck(.now)
+        // 확인 중에 글자를 더 치면 확인은 그대로 이어 간다 (빨리 치면 확인을 포기해서 앞 글자가 딸려 왔다)
+        let isLetter = !numbers && title.count == 1 && title.first?.isLetter == true
+        settleCheck(isLetter || title == "⇧" ? .timer : .now)
         // 다시 보기를 기다리는 중에 바로 쳤다: 지금 본다 (보내고 곧장 다음 말을 칠 때)
         // 이어 치던 단어가 있는데 손을 잠깐 멈췄다가 (0.6초 넘게) 다시 친다: 그 사이 보내기·커서 이동이 있었을 수 있으니
         // 화면을 다시 본다. 화면 끝에 그 단어가 없으면 새로 시작 (안 그러면 보낸 메시지 끝 단어를 다시 써넣었다).
         // 빠르게 치는 중엔 안 본다: 앱이 아직 못 따라와 비어 보여 자모가 갈라졌다.
         let paused = !client.marked.isEmpty && CACurrentMediaTime() - client.lastWriteAt > 0.6
-        if emptyRecheck != nil || externalChange || paused {
+        if check == nil, emptyRecheck != nil || externalChange || paused {
             emptyRecheck?.cancel(); emptyRecheck = nil; externalChange = false
             documentChanged()
         }
-        let resumed = !client.marked.isEmpty && CACurrentMediaTime() - client.lastWriteAt > Self.checkAfter
+        let sinceWrite = CACurrentMediaTime() - client.lastWriteAt
         calibrate(title, touch: touch)
         clipTools = false
         if title == "⌫" { lastDeleteAt = CACurrentMediaTime() }
-        if title != "⌫" { translated = nil } // 번역을 바꿔 넣은 바로 다음 ⌫ 만 되돌린다
         // Field timing: the whole key path (touch correction, autocorrect, compose, host writes),
         // logged to the slip log when it stalls on the main thread — only the key kind, never the
         // character, like the rest of the log. Covers every exit, the Japanese-return one included.
@@ -1359,7 +1364,6 @@ final class KeyboardViewController: UIInputViewController {
             setNumbers(!numbers)
             return
         case "⌫":
-            if client.sink == nil, undoTranslation() { return } // 요청 칸에 쓰는 중엔 되돌리기 없이 그냥 지운다
             key = .delete
         case "한あA": key = .cycle // always a switch key, unlike Esc (AppPolicy.standardSwitchKeys)
         case ".com":
@@ -1420,7 +1424,7 @@ final class KeyboardViewController: UIInputViewController {
             // one-shot shift, inline so it doesn't clear a correction this same tap just made (VETO)
             if shifted, !capsLock, !held { shifted = false; letterKeys.forEach { label($0.button, $0.letter) }; updateSymbolKeys() }
         }
-        if resumed, case .letter(let c) = key, startCheck(c, touch: touch) { return }
+        if case .letter(let c) = key, holdLetter(c, touch: touch, sinceWrite: sinceWrite) { return }
         let before = session.keys
         send(key, touch: touch)
         if case .printable = key, let earlier {
@@ -1443,44 +1447,90 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 보낸 메시지 끝이 딸려 오지 않게
 
     /// 라인처럼 보낸 뒤에도 옛 글을 알려 주는 앱에선, 치던 단어가 화면에 아직 있는지 읽어서는 알 수 없다. 우리가 글을
-    /// 넣으면 그제야 앱이 진짜 글을 알려 준다. 그래서 멈췄다가 이어 치는 첫 글자는 앞 글자와 합치지 않고 따로
-    /// 넣어 보고 ("왜" + "ㄴ"), 앱이 알려 준 글에 앞 단어가 있으면 합치고 ("왠"), 없으면 새 단어로 시작한다.
-    /// 아무것도 지우지 않고 확인하므로 빈 칸이어도 옛 글이 되살아나지 않는다.
-    private var check: (letter: Character, touch: CGPoint?, probe: String, word: String, old: String?, at: CFTimeInterval)?
-    /// 이만큼 (초) 멈췄다 이어 치면 확인한다: 보내기를 누르고 돌아오는 데 걸리는 시간보다 짧게
-    private static let checkAfter = 0.5
+    /// 넣으면 그제야 앱이 진짜 글을 알려 준다. 그래서 보냈을 수도 있을 때 (`separate`) 는 새 글자들을 앞 단어와 합치지
+    /// 않고 따로 보여 주다가 ("왜" + "나"), 앱이 알려 준 글에 앞 단어가 있으면 합치고, 없으면 새 단어로 둔다.
+    /// 그 사이 글자를 더 쳐도 계속 모은다. 보냈을 것 같지 않지만 아주 빠르게 보냈을 수도 있을 때는 평소처럼 합쳐
+    /// 놓고 지켜보다가, 단어 앞에 있던 글이 사라졌으면 그 뒤에 친 글자만으로 다시 쓴다.
+    private struct SendCheck {
+        var letters: [(letter: Character, touch: CGPoint?)]
+        let word: String // 치던 단어
+        let old: String? // 확인을 시작할 때 앱이 알려 준 글
+        let prefix: String // 그중 단어 앞의 글
+        let separate: Bool
+        let suspect: Bool // 앱이 글을 바꾼 낌새가 있었다
+        let korean: Bool
+        let at: CFTimeInterval
+
+        /// 따로 보여 주는 글
+        var shown: String {
+            let keys = String(letters.map(\.letter))
+            return korean ? HangulComposer.compose(keys: keys)?.text ?? keys : keys
+        }
+    }
+    private var check: SendCheck?
+    /// 쓴 직후인데 앱이 글을 바꾼 낌새가 있던 때
+    private var suspectAt: CFTimeInterval = 0
     private enum Settle { case timer, now }
 
-    private func startCheck(_ letter: Character, touch: CGPoint?) -> Bool {
-        guard client.sink == nil, !typesRaw, !session.keys.isEmpty, session.conversion == nil else { return false }
-        let lower = Character(letter.lowercased())
-        let jamo = Self.jamo[lower].map { letter.isUppercase ? ($0.1 ?? $0.0) : $0.0 }
-        let probe = session.lastTrace?.decision.language == .korean ? jamo ?? String(letter) : String(letter)
-        check = (letter, touch, probe, client.marked, textDocumentProxy.documentContextBeforeInput, CACurrentMediaTime())
-        client.insertProbe(probe)
+    /// 글자 하나를 확인하며 넣는다. true: 따로 넣었으니 세션에 보내지 않는다.
+    private func holdLetter(_ letter: Character, touch: CGPoint?, sinceWrite gap: CFTimeInterval) -> Bool {
+        if var c = check {
+            let before = c.shown
+            c.letters.append((letter, touch))
+            check = c
+            if c.separate { client.showPending(before, c.shown) }
+            return c.separate
+        }
+        guard gap > 0.15, client.sink == nil, !typesRaw, !client.marked.isEmpty, !session.keys.isEmpty, session.conversion == nil else { return false }
+        let word = client.marked, old = textDocumentProxy.documentContextBeforeInput
+        let there = old?.hasSuffix(word) == true
+        let prefix = there ? String(old!.dropLast(word.count)) : ""
+        let suspect = suspectAt > client.lastWriteAt || !there
+        // 한 단어뿐인 칸은 합친 뒤엔 알아볼 길이 없어 (앞의 글이 없다) 조금만 쉬어도 따로 넣는다
+        let separate = suspect || gap > 0.5 || (prefix.isEmpty && gap > 0.25)
+        guard separate || !prefix.isEmpty else { return false }
+        let c = SendCheck(letters: [(letter, touch)], word: word, old: old, prefix: prefix, separate: separate, suspect: suspect,
+                          korean: session.lastTrace?.decision.language == .korean, at: CACurrentMediaTime())
+        check = c
+        if separate { client.showPending("", c.shown) }
         pollCheck()
-        return true
+        return separate
     }
 
     private func pollCheck() {
         guard let started = check?.at else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, check?.at == started else { return }
             settleCheck(.timer)
             pollCheck()
         }
     }
 
-    /// 확인을 끝낸다: 잠깐씩 다시 볼 때, 또는 다음 일이 바로 이어질 때 (`now`: 모르면 그대로 이어 친 것으로).
+    /// 확인을 끝낸다: 잠깐씩 다시 볼 때, 또는 글자가 아닌 일이 바로 이어질 때 (`now`).
     private func settleCheck(_ how: Settle) {
         guard let c = check else { return }
-        let waited = CACurrentMediaTime() - c.at
-        let gone = ProxyClient.wordGone(c.word, probe: c.probe, old: c.old, now: textDocumentProxy.documentContextBeforeInput,
-                                        settled: waited > 0.3)
+        let waited = CACurrentMediaTime() - c.at, now = textDocumentProxy.documentContextBeforeInput
+        guard c.separate else { // 합쳐 놓고 지켜보는 중
+            let gone = ProxyClient.prefixGone(c.prefix, word: client.marked, now: now) == true
+            if gone || how == .now || waited > 0.4 { check = nil }
+            if gone { retype(c, screen: client.marked, base: "", word: "") }
+            return
+        }
+        let shown = c.shown
+        let gone = ProxyClient.wordGone(c.word, probe: shown, old: c.old, now: now, settled: waited > 0.3)
         // 앞 단어가 있다고 나와도 조금 기다린다: 앱이 알려 준 글이 아니라 iOS 의 짐작일 수 있다
-        if how == .timer, gone != true, waited < (gone == false ? 0.12 : 0.3) { return }
+        if how == .timer, gone != true, waited < (gone == false ? 0.2 : 0.3) { return }
         check = nil
-        if gone == true {
+        if gone ?? c.suspect || (c.suspect && waited < 0.2) {
+            retype(c, screen: shown, base: "", word: "")
+        } else {
+            retype(c, screen: c.prefix + c.word + shown, base: c.prefix, word: c.word)
+        }
+    }
+
+    /// 확인하며 모은 글자들을 세션에 친다: 치던 단어 `word` 에 이어서, 비었으면 새 단어로.
+    private func retype(_ c: SendCheck, screen: String, base: String, word: String) {
+        if word.isEmpty {
             if !sensitive { SlipLog.write("SENT 보낸 뒤라 새 단어로") }
             client.forgetMarked()
             session.commitForNewContext(client: nil)
@@ -1489,13 +1539,14 @@ final class KeyboardViewController: UIInputViewController {
             latinRun = 0; japaneseInRun = false
             setLatinFace(false); setJapaneseLayout(false)
             keysBefore = keysBefore.mapValues { _ in "" }
-            client.adoptProbe(c.probe)
-        } else {
-            client.trustMarked()
         }
-        let before = session.keys
-        send(.letter(c.letter), touch: c.touch)
-        learnFromBackspace(.letter(c.letter), touch: c.touch, keysBefore: before)
+        client.replay(screen: screen, base: base, word: word) {
+            for l in c.letters {
+                let before = session.keys
+                send(.letter(l.letter), touch: l.touch)
+                learnFromBackspace(.letter(l.letter), touch: l.touch, keysBefore: before)
+            }
+        }
     }
 
     /// The letter last typed, where it was touched and the keys before it; after ⌫ took it back,
@@ -1803,14 +1854,15 @@ final class KeyboardViewController: UIInputViewController {
     /// much more likely (fgem → fhem, 로드). Mozc and azooKey also correct by touch position.
     /// ponytail: one key at a time, a fixed band and margin; tune them with traces.
     private func corrected(_ letter: Character) -> Character {
+        let typedKeys = check.flatMap { $0.separate ? String($0.letters.map(\.letter)) : nil } ?? session.keys
         // A password or a one-time code goes in as pressed: nothing to guess a likelier word from.
-        guard !sensitive, Self.preferences?.touchCorrection != false, !numbers, !session.keys.isEmpty, let keyStack, let point = keyStack.lastTouch,
+        guard !sensitive, Self.preferences?.touchCorrection != false, !numbers, !typedKeys.isEmpty, let keyStack, let point = keyStack.lastTouch,
               letterKeys.contains(where: { $0.letter == letter }) else { return letter }
         let neighbor = letterKeys.filter { $0.letter != letter }
             .map { (letter: $0.letter, distance: keyStack.distance(point, $0.button)) }
             .min { $0.distance < $1.distance }
         guard let neighbor, neighbor.distance < shape.gap / 2 + Self.correctionShift else { return letter }
-        let keys = session.keys
+        let keys = typedKeys
         let shift: (Character) -> String = { [shifted] in shifted ? $0.uppercased() : String($0) }
         let typedScore = Self.plausibility(keys + shift(letter), heuristic)
         let neighborScore = Self.plausibility(keys + shift(neighbor.letter), heuristic)
@@ -2216,8 +2268,6 @@ final class KeyboardViewController: UIInputViewController {
         refreshCandidates()
     }
     private var translationHost: UIViewController?
-    /// 바꿔 넣은 번역과 원래 글: 바로 다음 ⌫ 하나가 원래 글로 되돌린다
-    private var translated: (inserted: String, original: String)?
 
     /// 번역기 액센트 (앱의 tlAccent 와 같은 값)
     private static let accent = UIColor { $0.userInterfaceStyle == .dark
@@ -2446,25 +2496,11 @@ final class KeyboardViewController: UIInputViewController {
             for _ in 0..<original.count { proxy.deleteBackward() }
         }
         proxy.insertText(text)
-        translated = (text, original)
         forgetTouches()
         lastInput = nil
         refreshCandidates()
     }
 
-    /// 번역을 바꿔 넣은 바로 다음 ⌫: 원래 글로 되돌린다
-    private func undoTranslation() -> Bool {
-        guard let t = translated else { return false }
-        translated = nil
-        let before = textDocumentProxy.documentContextBeforeInput ?? ""
-        guard !before.isEmpty, before.hasSuffix(t.inserted) || t.inserted.hasSuffix(before) else { return false }
-        for _ in 0..<t.inserted.count { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(t.original)
-        forgetTouches()
-        lastInput = nil
-        refreshCandidates()
-        return true
-    }
 }
 
 /// The keys with no dead space: a touch in a gap between keys goes to the nearest key, as on

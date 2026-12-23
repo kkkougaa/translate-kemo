@@ -25,23 +25,42 @@ final class ProxyClient: TextClient {
         marked = ""
     }
 
-    /// 멈췄다 이어 친 첫 글자를 앞 단어와 합치지 않고 따로 넣어 본다 (KeyboardViewController.startCheck)
-    func insertProbe(_ text: String) {
-        insert(text)
-        marked += text
+    /// 치던 단어와 합치지 않고 화면에만 넣는다 (KeyboardViewController 의 "보낸 메시지 끝" 확인 중)
+    func showPending(_ old: String, _ new: String) { rewrite(old, new) }
+
+    /// 화면은 그대로 두고 머릿속에서 다시 친 다음, 달라진 끝부분만 한 번에 화면에 쓴다.
+    /// `screen`: 지금 커서 앞에 있는 글, `base` + `word`: 다시 치기 전의 글과 그중 치던 단어.
+    func replay(screen: String, base: String, word: String, _ type: () -> Void) {
+        virtual = base + word
+        marked = word
+        type()
+        let result = virtual ?? ""
+        virtual = nil
+        rewrite(screen, result)
+        trusted = true // 앱이 아직 못 따라왔을 수 있어 다음 쓰기는 다시 읽지 않는다
     }
-    /// 앞 단어는 보내져 없다: 넣어 본 글자만 치는 중이다
-    func adoptProbe(_ text: String) { marked = text; trusted = true }
-    /// 넣어 본 글자까지 화면에 있다고 보고 다음 쓰기를 한다 (앱이 아직 못 따라왔을 수 있어 다시 읽지 않는다)
-    func trustMarked() { trusted = true }
+    private var virtual: String?
+
+    private func rewrite(_ old: String, _ new: String) {
+        let same = zip(old, new).prefix { $0 == $1 }.count
+        for _ in 0..<(old.count - same) { deleteOne() }
+        if same < new.count { insert(String(new.dropFirst(same))) }
+    }
+
     private var trusted = false
 
-    /// `word` 뒤에 `probe` 를 넣은 뒤 앱이 알려 준 글 `now` 로 본, 앞 단어가 사라졌는지. nil: 아직 모른다
+    /// `word` 뒤에 `probe` 를 따로 넣은 뒤 앱이 알려 준 글 `now` 로 본, 앞 단어가 사라졌는지. nil: 아직 모른다
     /// (넣기 전 글 `old` 그대로다). `settled`: 앱이 따라올 만큼 기다렸다.
     nonisolated static func wordGone(_ word: String, probe: String, old: String?, now: String?, settled: Bool) -> Bool? {
         guard let now, now.hasSuffix(probe) else { return nil }
         if now.hasSuffix(word + probe), now != old { return false }
         return now == old && !settled ? nil : true
+    }
+
+    /// 그냥 이어 친 (합친) 뒤: 단어 앞에 있던 글 `prefix` 가 없어지고 단어만 남았으면 보낸 것이다
+    nonisolated static func prefixGone(_ prefix: String, word: String, now: String?) -> Bool? {
+        guard !prefix.isEmpty, !word.isEmpty, let now, now.hasSuffix(word) else { return nil }
+        return !now.hasSuffix(prefix.suffix(2) + word)
     }
 
     init(proxy: UITextDocumentProxy) { self.proxy = proxy }
@@ -68,6 +87,7 @@ final class ProxyClient: TextClient {
     /// 단, 방금 글을 넣은 직후엔 아니다: 빈 칸에 첫 글자를 넣은 바로 뒤엔 앱이 아직 못 따라와 nil·글 없음으로
     /// 답할 때가 있어서, 그걸 "칸이 비었다" 로 보면 치던 글자가 확정돼 자모가 갈라졌다 (ㅇㅏㄴ).
     private func contextBefore() -> String? {
+        if let virtual { return virtual }
         if let sink { return sink.text }
         return xpc {
             if let before = proxy.documentContextBeforeInput { return before }
@@ -76,9 +96,9 @@ final class ProxyClient: TextClient {
     }
     /// 마지막으로 글을 넣거나 지운 때
     private(set) var lastWriteAt: CFTimeInterval = 0
-    private func selected() -> String? { if sink != nil { return nil }; return xpc { proxy.selectedText } }
-    private func insert(_ text: String) { if let sink { sink.text += text; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.insertText(text) } }
-    private func deleteOne() { if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.deleteBackward() } }
+    private func selected() -> String? { if sink != nil || virtual != nil { return nil }; return xpc { proxy.selectedText } }
+    private func insert(_ text: String) { if virtual != nil { virtual? += text; return }; if let sink { sink.text += text; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.insertText(text) } }
+    private func deleteOne() { if virtual != nil { if virtual?.isEmpty == false { virtual?.removeLast() }; return }; if let sink { if !sink.text.isEmpty { sink.text.removeLast() }; return }; lastWriteAt = CACurrentMediaTime(); xpc { proxy.deleteBackward() } }
 
     /// Committed text before the cursor.
     private var committed: String {
