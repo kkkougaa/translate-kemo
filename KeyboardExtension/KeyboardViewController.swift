@@ -2283,7 +2283,13 @@ final class KeyboardViewController: UIInputViewController {
         }
         button.addAction(UIAction { [unowned self] _ in
             settleCheck(.now)
-            guard pendingCandidates == nil else { return flushCandidates() }
+            var index = index
+            if pendingCandidates != nil {
+                // 글자를 치자마자 눌렀다: 막대를 지금 글로 다시 만들고, 누른 말이 그대로 있으면 넣는다 (예전엔 터치가 씹혔다)
+                flushCandidates()
+                guard let now = entries.firstIndex(where: { $0.text == text }) else { return }
+                index = now
+            }
             actions[index]()
             lastInput = nil
             follow(before: touchKeys, typed: nil, touch: nil) // a candidate may have committed the word, or kept some of it
