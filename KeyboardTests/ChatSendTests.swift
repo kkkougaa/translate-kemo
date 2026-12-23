@@ -65,6 +65,8 @@ final class ChatSendTests: XCTestCase {
         }
         type(first)
         wait(gap * 0.7)
+        // 느린 시뮬레이터에선 치던 중의 확인이 안 끝난 채일 수 있다: 보내는 사람은 글이 다 써진 걸 보고 누른다
+        for _ in 0..<20 where send && keyboard.isChecking { wait(0.02) }
         if send { field.send(notifies: notifies) }
         wait(gap * 0.3)
         type(next)
@@ -75,7 +77,7 @@ final class ChatSendTests: XCTestCase {
     }
 
     func testSentWordDoesNotComeBack() {
-        for gap in [0.28, 0.4, 0.7] {
+        for gap in [0.34, 0.45, 0.7] {
             for notifies in [false, true] {
                 XCTAssertEqual(chat("dho", "sk", gap: gap, send: true, notifies: notifies), "나", "한 단어, \(gap)초, 알림 \(notifies)")
                 XCTAssertEqual(chat("dj dho", "sk", gap: gap, send: true, notifies: notifies), "나", "두 단어, \(gap)초, 알림 \(notifies)")

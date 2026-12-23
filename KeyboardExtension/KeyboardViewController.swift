@@ -690,7 +690,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
-        if check != nil { return } // 확인 중: pollCheck 가 본다 (여기서 바로 쓰면 뒤따르는 알림이 옛 글로 단어를 끊는다)
+        if check != nil { check?.echoed = true; return } // 확인 중: pollCheck 가 본다 (여기서 바로 쓰면 뒤따르는 알림이 옛 글로 단어를 끊는다)
         // 글을 쓴 직후 (0.5초 안) 라도 메아리치곤 늦은 알림: 치자마자 보냈을 수 있다 → 다음 글자는 확인하고 합친다
         if !client.marked.isEmpty, client.sink == nil, CACurrentMediaTime() - client.lastWriteAt > 0.15 { suspectAt = CACurrentMediaTime() }
         // 우리가 쓴 게 아닌 변화 (앱이 보내고 칸을 비움 등). 라인은 보낸 뒤에도 앞 글을 그대로 알려 줘서 (옛 글)
@@ -1350,7 +1350,9 @@ final class KeyboardViewController: UIInputViewController {
             emptyRecheck?.cancel(); emptyRecheck = nil; externalChange = false
             documentChanged()
         }
-        let sinceWrite = CACurrentMediaTime() - client.lastWriteAt
+        // 쉰 시간은 누른 때부터 잰다: 확인이 끝나며 글을 다시 쓰면 '마지막으로 쓴 때' 가 늦어져 쉰 걸 놓쳤다
+        let pause = CACurrentMediaTime() - lastKeyAt
+        if title != "⇧" { lastKeyAt = CACurrentMediaTime() }
         calibrate(title, touch: touch)
         clipTools = false
         if title == "⌫" { lastDeleteAt = CACurrentMediaTime() }
@@ -1444,7 +1446,7 @@ final class KeyboardViewController: UIInputViewController {
             // one-shot shift, inline so it doesn't clear a correction this same tap just made (VETO)
             if shifted, !capsLock, !held { shifted = false; letterKeys.forEach { label($0.button, $0.letter) }; updateSymbolKeys() }
         }
-        if case .letter(let c) = key, holdLetter(c, touch: touch, sinceWrite: sinceWrite) { return }
+        if case .letter(let c) = key, holdLetter(c, touch: touch, after: pause) { return }
         let before = session.keys
         send(key, touch: touch)
         if case .printable = key, let earlier {
@@ -1482,6 +1484,8 @@ final class KeyboardViewController: UIInputViewController {
         let at: CFTimeInterval
         /// 마지막 글자 뒤로 다시 본 횟수 (0.05초마다). 시계로 재면 버벅인 동안 앱의 알림을 못 받고도 다 기다린 줄 안다
         var looks = 0
+        /// 마지막 글자 뒤로 앱이 글이 바뀌었다고 알려 왔다
+        var echoed = false
 
         /// 따로 보여 주는 글
         var shown: String {
@@ -1492,18 +1496,22 @@ final class KeyboardViewController: UIInputViewController {
     private var check: SendCheck?
     /// 쓴 직후인데 앱이 글을 바꾼 낌새가 있던 때
     private var suspectAt: CFTimeInterval = 0
+    private var lastKeyAt: CFTimeInterval = 0
+    /// 넣은 글자가 아직 앞 단어와 따로 있다
+    var isChecking: Bool { check?.separate == true }
     private enum Settle { case timer, now }
     /// 확인이 끝나기를 기다리는 키 (띄어쓰기 등과 그 뒤에 친 것)
     private var held: [(title: String, touch: CGPoint?)] = []
 
     /// 글자 하나를 확인하며 넣는다. true: 따로 넣었으니 세션에 보내지 않는다.
-    private func holdLetter(_ letter: Character, touch: CGPoint?, sinceWrite gap: CFTimeInterval) -> Bool {
+    private func holdLetter(_ letter: Character, touch: CGPoint?, after gap: CFTimeInterval) -> Bool {
         // 확인이 안 끝났는데 또 쉬었다 쳤다: 그 사이 보냈을 수 있으니 여기까지 끝내고 새로 확인한다
-        if check?.separate == true, gap > 0.25 { settleCheck(.now) }
+        // (지켜보던 것도: 보내기 전에 친 글자가 새 메시지에 섞여 들어갔다)
+        if let c = check, gap > (c.separate ? 0.3 : 0.15) { settleCheck(.now) }
         if var c = check {
             let before = c.shown
             c.letters.append((letter, touch))
-            c.looks = 0
+            (c.looks, c.echoed) = (0, false)
             check = c
             if c.separate { client.showPending(before, c.shown) }
             return c.separate
@@ -1514,7 +1522,7 @@ final class KeyboardViewController: UIInputViewController {
         let prefix = there ? String(old!.dropLast(word.count)) : ""
         let suspect = suspectAt > client.lastWriteAt || !there
         // 한 단어뿐인 칸은 합친 뒤엔 알아볼 길이 없어 (앞의 글이 없다) 조금만 쉬어도 따로 넣는다
-        let separate = suspect || gap > 0.5 || (prefix.isEmpty && gap > 0.25)
+        let separate = suspect || gap > 0.5 || (prefix.isEmpty && gap > 0.3)
         guard separate || !prefix.isEmpty else { return false }
         let c = SendCheck(letters: [(letter, touch)], word: word, old: old, prefix: prefix, separate: separate, suspect: suspect,
                           korean: session.lastTrace?.decision.language == .korean, at: CACurrentMediaTime())
@@ -1549,8 +1557,8 @@ final class KeyboardViewController: UIInputViewController {
         }
         let shown = c.shown
         let gone = ProxyClient.wordGone(c.word, probe: shown, old: c.old, now: now, settled: waited > 0.3)
-        // 앞 단어가 있다고 나와도 조금 기다린다: 앱이 알려 준 글이 아니라 iOS 의 짐작일 수 있다
-        if how == .timer, gone != true, waited < (gone == false ? 0.2 : 0.3) { return }
+        // 앞 단어가 있다고 나와도 조금 기다린다: 앱이 알려 준 글이 아니라 iOS 의 짐작일 수 있다 (앱의 알림이 왔으면 짧게)
+        if how == .timer, gone != true, waited < (gone == false ? (c.echoed ? 0.09 : 0.2) : 0.3) { return }
         check = nil
         if gone ?? c.suspect {
             retype(c, screen: shown, base: "", word: "")
