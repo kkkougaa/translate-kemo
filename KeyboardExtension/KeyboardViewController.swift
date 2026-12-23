@@ -699,22 +699,35 @@ final class KeyboardViewController: UIInputViewController {
         // 우리가 방금 쓴 직후 (0.5초) 의 알림은 우리 글의 메아리일 수 있어 뺀다 (자모 갈라짐).
         if Self.session != nil, client.sink == nil, CACurrentMediaTime() - client.lastWriteAt > 0.5 {
             externalChange = true
-            if !client.marked.isEmpty || !session.keys.isEmpty {
-                if !sensitive { SlipLog.write("EXT 앱이 글을 바꿔 치던 단어 끝냄") }
-                client.forgetMarked()
-                session.commitForNewContext(client: nil)
-                forgetTouches()
-                lastInput = nil
-                lastTyped = nil
-                latinRun = 0; japaneseInRun = false
-                setLatinFace(false); setJapaneseLayout(false)
-                refreshCandidates()
+            // 화면이 버벅이면 우리 글의 메아리도 0.5초를 넘겨 온다: 알림만으로 끊으면 치던 단어가 갈라졌다 (ㅎお).
+            // 화면 끝에 그 단어가 있다고 하면 끊지 않고, 다음 글자를 따로 넣어 확인한다 (holdLetter)
+            let there = !client.marked.isEmpty && textDocumentProxy.documentContextBeforeInput?.hasSuffix(client.marked) == true
+            if there, session.conversion == nil {
+                pendingCandidates?.cancel()
+                pendingCandidates = nil
+                entries = [] // 보낸 단어의 추천을 눌러 다시 써넣지 않게
+                showEntries()
+            } else if !client.marked.isEmpty || !session.keys.isEmpty {
+                endWordForNewText()
             }
         }
         checkSensitive()
         updateReturnKey()
         TraceLog.write("textDidChange ctx=[\(textDocumentProxy.documentContextBeforeInput ?? "nil")] client.marked=[\(client.marked)]")
         documentChanged()
+    }
+
+    /// 앱이 글을 바꿨다 (보냄 등): 화면은 두고 치던 단어와 앞 문장 흐름만 끝낸다
+    private func endWordForNewText() {
+        if !sensitive { SlipLog.write("EXT 앱이 글을 바꿔 치던 단어 끝냄") }
+        client.forgetMarked()
+        session.commitForNewContext(client: nil)
+        forgetTouches()
+        lastInput = nil
+        lastTyped = nil
+        latinRun = 0; japaneseInRun = false
+        setLatinFace(false); setJapaneseLayout(false)
+        refreshCandidates()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
@@ -1327,6 +1340,8 @@ final class KeyboardViewController: UIInputViewController {
         // 빠르게 치는 중엔 안 본다: 앱이 아직 못 따라와 비어 보여 자모가 갈라졌다.
         let paused = !client.marked.isEmpty && CACurrentMediaTime() - client.lastWriteAt > 0.6
         if check == nil, emptyRecheck != nil || externalChange || paused {
+            // 글자는 holdLetter 가 확인한다. 띄어쓰기·지우기 등은 확인할 수 없으니 보낸 단어를 다시 건드리지 않게 끝낸다
+            if externalChange, !isLetter, title != "⇧", !client.marked.isEmpty { endWordForNewText() }
             emptyRecheck?.cancel(); emptyRecheck = nil; externalChange = false
             documentChanged()
         }
@@ -1460,6 +1475,8 @@ final class KeyboardViewController: UIInputViewController {
         let suspect: Bool // 앱이 글을 바꾼 낌새가 있었다
         let korean: Bool
         let at: CFTimeInterval
+        /// 마지막 글자 뒤로 다시 본 횟수 (0.05초마다). 시계로 재면 버벅인 동안 앱의 알림을 못 받고도 다 기다린 줄 안다
+        var looks = 0
 
         /// 따로 보여 주는 글
         var shown: String {
@@ -1477,6 +1494,7 @@ final class KeyboardViewController: UIInputViewController {
         if var c = check {
             let before = c.shown
             c.letters.append((letter, touch))
+            c.looks = 0
             check = c
             if c.separate { client.showPending(before, c.shown) }
             return c.separate
@@ -1501,6 +1519,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let started = check?.at else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, check?.at == started else { return }
+            check?.looks += 1
             settleCheck(.timer)
             pollCheck()
         }
@@ -1510,9 +1529,8 @@ final class KeyboardViewController: UIInputViewController {
     private func settleCheck(_ how: Settle) {
         guard let c = check else { return }
         // 앱은 우리가 마지막으로 쓴 뒤에야 진짜 글을 알려 준다: 첫 글자가 아니라 마지막에 쓴 때부터 잰다
-        // (빨리 이어 치면 진짜 글이 오기 전에 결론을 냈다). 쉬지 않고 쳐도 1초면 끝낸다
-        let total = CACurrentMediaTime() - c.at
-        let waited = total > 1 ? total : CACurrentMediaTime() - max(client.lastWriteAt, c.at)
+        // (빨리 이어 치면 진짜 글이 오기 전에 결론을 냈다). 쉬지 않고 쳐도 1.5초면 끝낸다
+        let waited = CACurrentMediaTime() - c.at > 1.5 ? 1.5 : Double(c.looks) * 0.05
         let now = textDocumentProxy.documentContextBeforeInput
         guard c.separate else { // 합쳐 놓고 지켜보는 중
             let gone = ProxyClient.prefixGone(c.prefix, word: client.marked, now: now) == true

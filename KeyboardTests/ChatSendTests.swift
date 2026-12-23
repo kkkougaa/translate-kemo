@@ -45,7 +45,7 @@ final class ChatSendTests: XCTestCase {
     private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
     /// `first` 를 치고, (보내고), 마지막 글자에서 `gap` 초 뒤에 `next` 를 친 칸의 글. 대문자는 시프트를 누른다.
-    private func chat(_ first: String, _ next: String, gap: Double, send: Bool, notifies: Bool = false, lag: Double = 0.08, speed: Double = 0.1) -> String {
+    private func chat(_ first: String, _ next: String, gap: Double, send: Bool, notifies: Bool = false, lag: Double = 0.08, speed: Double = 0.1, stall: Double = 0) -> String {
         let field = LineField(), keyboard = KeyboardViewController()
         field.lag = lag
         keyboard.testProxy = field
@@ -60,6 +60,7 @@ final class ChatSendTests: XCTestCase {
                 if i > 0 { wait(speed) }
                 if c.isUppercase { keyboard.tap("⇧") }
                 keyboard.tap(c == " " ? "space" : c.lowercased())
+                if stall > 0 { Thread.sleep(forTimeInterval: stall) } // 화면이 버벅인다: 알림이 밀린다
             }
         }
         type(first)
@@ -83,6 +84,7 @@ final class ChatSendTests: XCTestCase {
         XCTAssertEqual(chat("dj dho", "sk", gap: 0.2, send: true), "나", "아주 빠르게")
         XCTAssertEqual(chat("dho", "sksms", gap: 0.4, send: true, speed: 0.05), "나는", "보내고 아주 빠르게 이어 치기")
         XCTAssertEqual(chat("dho", "sksms", gap: 0.4, send: true, lag: 0.15, speed: 0.05), "나는", "느린 앱")
+        XCTAssertEqual(chat("dj dho", "sk", gap: 0.4, send: true, stall: 0.3), "나", "버벅일 때")
         XCTAssertEqual(chat("zz", "zz", gap: 0.4, send: true), "ㅋㅋ")
     }
 
@@ -91,6 +93,8 @@ final class ChatSendTests: XCTestCase {
             XCTAssertEqual(chat("go", "Tek", gap: gap, send: false), "했다", "\(gap)초 쉬고")
             XCTAssertEqual(chat("dj go", "Tek", gap: gap, send: false), "어 했다", "\(gap)초 쉬고")
         }
+        XCTAssertEqual(chat("go", "Tek", gap: 0.2, send: false, stall: 0.6), "했다", "버벅일 때")
+        XCTAssertEqual(chat("dj go", "Tek", gap: 0.2, send: false, stall: 0.6), "어 했다", "버벅일 때")
         XCTAssertEqual(chat("go", "Tek dj", gap: 0.4, send: false, lag: 0.15, speed: 0.05), "했다 어", "느린 앱")
     }
 }
