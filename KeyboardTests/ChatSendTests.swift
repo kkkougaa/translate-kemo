@@ -95,6 +95,7 @@ final class ChatSendTests: XCTestCase {
         }
         XCTAssertEqual(chat("go", "Tek", gap: 0.2, send: false, stall: 0.6), "했다", "버벅일 때")
         XCTAssertEqual(chat("dj go", "Tek", gap: 0.2, send: false, stall: 0.6), "어 했다", "버벅일 때")
+        XCTAssertEqual(chat("dkssud", "g dj", gap: 0.7, send: false, speed: 0.05), "안녕ㅎ 어", "쉬고 한 글자 치고 바로 띄어쓰기")
         XCTAssertEqual(chat("go", "Tek dj", gap: 0.4, send: false, lag: 0.15, speed: 0.05), "했다 어", "느린 앱")
     }
 }

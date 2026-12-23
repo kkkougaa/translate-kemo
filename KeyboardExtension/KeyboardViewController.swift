@@ -1333,7 +1333,12 @@ final class KeyboardViewController: UIInputViewController {
     func tap(_ title: String, touch: CGPoint? = nil) {
         // 확인 중에 글자를 더 치면 확인은 그대로 이어 간다 (빨리 치면 확인을 포기해서 앞 글자가 딸려 왔다)
         let isLetter = !numbers && title.count == 1 && title.first?.isLetter == true
-        settleCheck(isLetter || title == "⇧" ? .timer : .now)
+        settleCheck(isLetter || title == "⇧" || check?.separate == true ? .timer : .now)
+        // 아직 모르는데 띄어쓰기·지우기 등을 쳤다: 짐작으로 끝내지 않고, 확인이 끝나면 (길어야 0.3초쯤) 친 순서대로 넣는다
+        if check?.separate == true, !held.isEmpty || !(isLetter || title == "⇧") {
+            held.append((title, touch))
+            return
+        }
         // 다시 보기를 기다리는 중에 바로 쳤다: 지금 본다 (보내고 곧장 다음 말을 칠 때)
         // 이어 치던 단어가 있는데 손을 잠깐 멈췄다가 (0.6초 넘게) 다시 친다: 그 사이 보내기·커서 이동이 있었을 수 있으니
         // 화면을 다시 본다. 화면 끝에 그 단어가 없으면 새로 시작 (안 그러면 보낸 메시지 끝 단어를 다시 써넣었다).
@@ -1488,9 +1493,13 @@ final class KeyboardViewController: UIInputViewController {
     /// 쓴 직후인데 앱이 글을 바꾼 낌새가 있던 때
     private var suspectAt: CFTimeInterval = 0
     private enum Settle { case timer, now }
+    /// 확인이 끝나기를 기다리는 키 (띄어쓰기 등과 그 뒤에 친 것)
+    private var held: [(title: String, touch: CGPoint?)] = []
 
     /// 글자 하나를 확인하며 넣는다. true: 따로 넣었으니 세션에 보내지 않는다.
     private func holdLetter(_ letter: Character, touch: CGPoint?, sinceWrite gap: CFTimeInterval) -> Bool {
+        // 확인이 안 끝났는데 또 쉬었다 쳤다: 그 사이 보냈을 수 있으니 여기까지 끝내고 새로 확인한다
+        if check?.separate == true, gap > 0.25 { settleCheck(.now) }
         if var c = check {
             let before = c.shown
             c.letters.append((letter, touch))
@@ -1543,11 +1552,14 @@ final class KeyboardViewController: UIInputViewController {
         // 앞 단어가 있다고 나와도 조금 기다린다: 앱이 알려 준 글이 아니라 iOS 의 짐작일 수 있다
         if how == .timer, gone != true, waited < (gone == false ? 0.2 : 0.3) { return }
         check = nil
-        if gone ?? c.suspect || (c.suspect && waited < 0.2) {
+        if gone ?? c.suspect {
             retype(c, screen: shown, base: "", word: "")
         } else {
             retype(c, screen: c.prefix + c.word + shown, base: c.prefix, word: c.word)
         }
+        let keys = held
+        held = []
+        for key in keys { tap(key.title, touch: key.touch) }
     }
 
     /// 확인하며 모은 글자들을 세션에 친다: 치던 단어 `word` 에 이어서, 비었으면 새 단어로.
