@@ -153,12 +153,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
           TEST_RUNNER_SHOTS_DIR="$RUNNER_TEMP/shots" xcodebuild test \
             -project TranslateKemo.xcodeproj -scheme KeyboardShots \
-            -destination "id=$SIM" -derivedDataPath build 2>&1 | tee test.log | grep -E "error:|Test Case|failed|passed|=====FRAME|=====EVAL" | head -160
+            -destination "id=$SIM" -derivedDataPath build 2>&1 | tee test.log | grep -aE "error:|Test Case|failed|passed|=====FRAME|=====EVAL" | head -160
 
       - name: 그림을 로그로
         if: always()
         run: |
           grep -A40 "Unable to simultaneously" test.log | head -200 || true
+          grep -a "=====EVAL\|XCTAssert\|error:" test.log | head -40 || true
           for f in "$RUNNER_TEMP"/shots/*.png; do
             [ -f "$f" ] || continue
             echo "=====SHOT $(basename "$f")"
