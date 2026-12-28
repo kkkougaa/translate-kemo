@@ -85,7 +85,7 @@ final class TouchPredictionTests: XCTestCase {
             var total = 0
             let ways: [(String, Double?)] = [("옛", nil), ("새0", 0), ("새.14", 0.14), ("새.24", 0.24), ("새.38", 0.38)]
             for round in 0..<4 {
-                var random = Random(state: UInt64(round + 1) * 0x9E3779B97F4A7C15)
+                var random = Random(state: UInt64(round + 1) &* 0x9E3779B97F4A7C15)
                 for word in words {
                     let touches = word.map { c -> CGPoint in
                         let o = center[c]!
