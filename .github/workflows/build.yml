@@ -160,6 +160,7 @@ jobs:
         run: |
           grep -A40 "Unable to simultaneously" test.log | head -200 || true
           grep -a "=====EVAL\|XCTAssert\|error:" test.log | head -40 || true
+          grep -an "testPredictionAgainstOld" -A12 test.log | cut -c1-300 | head -60 || true
           for f in "$RUNNER_TEMP"/shots/*.png; do
             [ -f "$f" ] || continue
             echo "=====SHOT $(basename "$f")"
