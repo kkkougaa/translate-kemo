@@ -122,7 +122,7 @@ final class TouchPredictionTests: XCTestCase {
         for t in Self.targets {
             let p = CGPoint(x: t.frame.midX, y: t.frame.midY)
             let i = KeyStack.choose(p, Self.targets, reach: 12, weight: 10, prior: { $0 == t.letter ? -100 : 0 })?.index
-            XCTAssertEqual(i.map { Self.targets[$0].letter }, t.letter)
+            XCTAssertEqual(i.flatMap { Self.targets[$0].letter }, t.letter)
         }
     }
 }
