@@ -363,6 +363,7 @@ final class KeyboardViewController: UIInputViewController {
         // 일본어를 안 쓰면 오른쪽 반 칸은 누를 수 없는 빈칸: 가까운 키 찾기에서도 뺀다 (그 자리는 ㅣ 로)
         stack.keys = keyButtons.filter { $0.superview?.isHidden != true && ($0 !== dashKey || dashKey?.isUserInteractionEnabled == true) }
         stack.reach = 12 * Self.scale
+        stack.prior = { [weak self] in self?.nextLetterScore($0) }
         stack.sensitive = sensitive
         keyStack = stack
         stack.axis = .vertical
@@ -1435,7 +1436,7 @@ final class KeyboardViewController: UIInputViewController {
             key = .printable(symbol)
         default:
             if Self.wordEnds.contains(title) { autocorrect() } // as Space does: "dont." is "don't."
-            let letter = Character(title).isLetter ? corrected(Character(title)) : Character(title)
+            let letter = Character(title) // 옆 키 보정은 누를 때 KeyStack 이 다음 글자 점수로 미리 한다
             // 시프트를 누른 채면 뗄 때까지 계속 대문자. 단 막 누른 직후 (0.3초) 의 두 번째 글자는 빠르게 치다
             // 손가락이 겹친 것이라 한 글자만 (예전처럼)
             let held = shiftKey.map { downAt[ObjectIdentifier($0)] != nil } ?? false
@@ -1892,38 +1893,26 @@ final class KeyboardViewController: UIInputViewController {
         })
     }
 
-    /// A touch near the edge of a letter key, mid-word: the neighbor wins when it makes the word
-    /// much more likely (fgem → fhem, 로드). Mozc and azooKey also correct by touch position.
-    /// ponytail: one key at a time, a fixed band and margin; tune them with traces.
-    private func corrected(_ letter: Character) -> Character {
-        let typedKeys = check.flatMap { $0.separate ? String($0.letters.map(\.letter)) : nil } ?? session.keys
-        // A password or a one-time code goes in as pressed: nothing to guess a likelier word from.
-        guard !sensitive, Self.preferences?.touchCorrection != false, !numbers, !typedKeys.isEmpty, let keyStack, let point = keyStack.lastTouch,
-              letterKeys.contains(where: { $0.letter == letter }) else { return letter }
-        let neighbor = letterKeys.filter { $0.letter != letter }
-            .map { (letter: $0.letter, distance: keyStack.distance(point, $0.button)) }
-            .min { $0.distance < $1.distance }
-        guard let neighbor, neighbor.distance < shape.gap / 2 + Self.correctionShift else { return letter }
-        let keys = typedKeys
-        let shift: (Character) -> String = { [shifted] in shifted ? $0.uppercased() : String($0) }
-        let typedScore = Self.plausibility(keys + shift(letter), heuristic)
-        let neighborScore = Self.plausibility(keys + shift(neighbor.letter), heuristic)
-        TraceLog.write("NEAR-EDGE \(letter)/\(neighbor.letter) \(typedScore) \(neighborScore)")
-        let taken = neighborScore > typedScore + Self.correctionMargin
-        if taken { SlipLog.write(String(format: "EDGE %@→%@ %.1fpt after %@", String(letter), String(neighbor.letter), neighbor.distance, keys)) }
-        return taken ? neighbor.letter : letter
+    /// 누를 때 키 고르기에 쓰는 다음 글자 점수: 지금까지 친 키에 이 글자를 붙인 말이 얼마나 그럴듯한지
+    /// (단어 전체의 로그 확률). 같은 키들에선 한 번 센 걸 다시 쓴다 (iOS 가 한 터치에 hitTest 를 두 번 부른다).
+    /// 단어 첫 글자·비밀번호 칸·기호 자판·보정 끔에선 nil: 위치로만 고른다.
+    private var letterScores: (keys: String, shifted: Bool, scores: [Character: Double]) = ("", false, [:])
+    private func nextLetterScore(_ letter: Character) -> Double? {
+        let keys = check.flatMap { $0.separate ? String($0.letters.map(\.letter)) : nil } ?? session.keys
+        guard !sensitive, !numbers, Self.preferences?.touchCorrection != false, !keys.isEmpty, Self.heuristic != nil else { return nil }
+        if letterScores.keys != keys || letterScores.shifted != shifted { letterScores = (keys, shifted, [:]) }
+        if let known = letterScores.scores[letter] { return known }
+        let typed = shifted ? letter.uppercased() : String(letter)
+        let score = Self.plausibility(keys + typed, heuristic) * Double(keys.count + 1)
+        letterScores.scores[letter] = score
+        return score
     }
 
-    /// How far into a key the neighbor can take it (points past the gap's middle), and how much
-    /// more likely (log-probability per key) the neighbor's word must be. The system keyboard,
-    /// measured on an iPhone 17 Pro simulator (UITests/HitAreas), moves its boundaries 2–8 pt by
-    /// what is likely next; this was a quarter key (about 12 pt), which took keys not touched.
-    static var correctionShift: CGFloat = 6, correctionMargin = 1.0
-    /// 설정의 보정 세기: 약하게 (4pt, 1.5) / 보통 (6pt, 1.0) / 강하게 (9pt, 0.6).
-    /// 강할수록 키 가장자리를 더 넓게 보고, 이웃 키 쪽 단어가 덜 그럴듯해도 바꾼다.
+    /// 설정의 보정 세기: 약하게 / 보통 / 강하게 = 다음 글자 점수를 믿는 정도 (KeyStack.predictionWeight).
+    /// 키 사이 경계를 약 3 / 5 / 8pt 까지 옮긴다 (아이폰 기본 키보드는 2~8pt).
     static func loadCorrection() {
-        let levels: [(CGFloat, Double)] = [(4, 1.5), (6, 1.0), (9, 0.6)]
-        (correctionShift, correctionMargin) = levels[min(max(KeyFeedback.correction, 0), 2)]
+        let levels = [0.14, 0.24, 0.38]
+        KeyStack.predictionWeight = levels[min(max(KeyFeedback.correction, 0), 2)]
     }
 
     /// How likely the keys are as a word in any enabled language (average log-probability per key).
@@ -2587,8 +2576,14 @@ final class KeyStack: UIStackView {
     var keys: [UIButton] = []
     /// How far from a key a touch in a gap still goes to it (bigger with the iPad's spacing).
     var reach: CGFloat = 12
-    /// Learned touch areas: each key's shift (TouchCalibration).
+    /// Learned touch areas: each key's shift (TouchCalibration). 키 고르기엔 반만 쓴다 (아래 choose).
     var offsets: [ObjectIdentifier: CGVector] = [:]
+    /// 다음 글자 점수 (지금까지 친 키 + 이 글자가 말이 되는 정도, 로그 확률). nil 이면 위치로만 고른다
+    /// (단어 첫 글자, 비밀번호 칸, 기호 자판, 보정 끔).
+    var prior: ((Character) -> Double?)?
+    /// 다음 글자 점수를 얼마나 믿을지 (설정의 보정 세기). 키 사이 경계를 약 3 / 5 / 8pt 까지 옮긴다:
+    /// 아이폰 기본 키보드를 시뮬레이터에서 재 보니 다음 글자에 따라 경계가 2~8pt 움직였다.
+    static var predictionWeight = 0.24
     /// A password or one-time-code field: nothing about its keys goes in the slip log.
     var sensitive = false
     /// Where the latest touch went down, for typing correction.
@@ -2616,15 +2611,21 @@ final class KeyStack: UIStackView {
         let shifted = CGPoint(x: point.x + Self.touchShift.dx, y: point.y + Self.touchShift.dy)
         lastTouch = shifted
         lastTouchTime = event?.timestamp
-        // a key whose learned area holds the touch wins first, then the nearest
-        func area(_ key: UIButton) -> CGFloat {
-            guard let o = offsets[ObjectIdentifier(key)] else { return distance(shifted, key) }
-            return distance(CGPoint(x: shifted.x - o.dx, y: shifted.y - o.dy), key) - 0.001
+        // 애플·지보드처럼: 키 가운데는 늘 그 키, 가장자리와 틈은 "누른 위치 점수 + 다음 글자 점수" 가 높은 키.
+        // (전엔 배운 터치 영역이 옆 키 위로 넘어오면 그 키 안을 눌러도 옆 키가 이겼다: 옆으로 조금만 빠지면 옆 타자)
+        func frame(_ key: UIView) -> CGRect { key.convert(key.bounds, to: self) }
+        let frames = keys.map(frame)
+        let inside = frames.contains { $0.contains(shifted) }
+        let targets = keys.indices.map { i in
+            Target(frame: frames[i], letter: Self.letter(keys[i]), offset: offsets[ObjectIdentifier(keys[i])])
         }
-        // a touch on a key (its learned area counted) is that key; then an end letter's margin; then the nearest
-        let onKey = keys.filter { area($0) <= 0 }.min { area($0) < area($1) } // a learned area over a neighbour's wins
-        guard let nearest = onKey ?? endLetterOwning(shifted) ?? keys.min(by: { area($0) < area($1) }).flatMap({ area($0) < reach ? $0 : nil })
-        else { return hit }
+        let choice = Self.choose(shifted, targets, reach: reach, weight: Self.predictionWeight, prior: prior)
+        guard let nearest = (inside ? nil : endLetterOwning(shifted)) ?? choice.map({ keys[$0.index] }) else { return hit }
+        if let choice, choice.flipped, nearest === keys[choice.index], !sensitive {
+            let line = "PREDICT \(nearest.accessibilityLabel ?? "") (위치로는 \(keys[choice.byPlace].accessibilityLabel ?? ""))"
+            if line != Self.lastNear.line || CACurrentMediaTime() - Self.lastNear.at > 0.05 { SlipLog.write(line) }
+            Self.lastNear = (line, CACurrentMediaTime())
+        }
         if nearest !== hit {
             TraceLog.write("NEAR \(nearest.accessibilityLabel ?? "") (was \((hit as? UIButton)?.accessibilityLabel ?? "gap"))")
             // iOS 가 한 터치에 hitTest 를 두 번 불러서 같은 줄이 두 번 찍혔다: 한 번만
@@ -2681,5 +2682,55 @@ final class KeyStack: UIStackView {
     func distance(_ point: CGPoint, _ key: UIView) -> CGFloat {
         let frame = key.convert(key.bounds, to: self)
         return hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
+    }
+
+    struct Target {
+        var frame: CGRect
+        /// 글자 키의 글자 (소문자), 아니면 nil (시프트, 지우기, 맨 아랫줄)
+        var letter: Character?
+        var offset: CGVector?
+    }
+
+    static func letter(_ key: UIButton) -> Character? {
+        guard let label = key.accessibilityLabel, label.count == 1, let c = label.first, c.isASCII, c.isLetter else { return nil }
+        return Character(c.lowercased())
+    }
+
+    /// 키 가운데 이만큼 (가장자리에서 키 크기의 몫) 안은 늘 그 키: 다음 글자 점수가 아무리 커도 안 뺏긴다
+    static let coreInset: CGFloat = 0.2
+
+    /// 누른 자리의 키 (애플 특허 US 8,232,973 · 지보드의 공간 모델 × 언어 모델):
+    /// 1. 글자 아닌 키 위 → 그 키. 2. 글자 키의 가운데 → 그 키. 3. 둘레에서 제일 가까운 키가 글자 아닌 키 → 그 키.
+    /// 4. 나머지 (글자 키 가장자리·틈) → 가까운 글자 키들 중 "누른 위치 점수 + weight × 다음 글자 점수" 가 높은 키.
+    /// 누른 위치 점수는 키 가운데 (배운 위치는 반만 옮겨서) 에서 키 크기 반을 폭으로 한 종 모양.
+    /// 다음 글자 점수는 제일 그럴듯한 글자보다 얼마나 덜한지 (최대 3 까지만 깎는다).
+    /// flipped: 다음 글자 점수가 없었으면 다른 키였다. byPlace: 위치로만 고른 키.
+    static func choose(_ p: CGPoint, _ targets: [Target], reach: CGFloat, weight: Double,
+                       prior: ((Character) -> Double?)?) -> (index: Int, flipped: Bool, byPlace: Int)? {
+        func distance(_ f: CGRect) -> CGFloat { hypot(max(f.minX - p.x, 0, p.x - f.maxX), max(f.minY - p.y, 0, p.y - f.maxY)) }
+        if let i = targets.indices.first(where: { targets[$0].letter == nil && targets[$0].frame.contains(p) }) { return (i, false, i) }
+        if let i = targets.indices.first(where: {
+            let f = targets[$0].frame
+            return targets[$0].letter != nil && f.insetBy(dx: f.width * coreInset, dy: f.height * coreInset).contains(p)
+        }) { return (i, false, i) }
+        guard let closest = targets.indices.min(by: { distance(targets[$0].frame) < distance(targets[$1].frame) }),
+              distance(targets[closest].frame) < reach else { return nil }
+        if targets[closest].letter == nil { return (closest, false, closest) }
+        let near = targets.indices.filter { targets[$0].letter != nil && distance(targets[$0].frame) < reach }
+        func place(_ i: Int) -> Double {
+            let t = targets[i], f = t.frame
+            let x = Double(p.x - f.midX - (t.offset?.dx ?? 0) / 2) / Double(f.width / 2)
+            let y = Double(p.y - f.midY - (t.offset?.dy ?? 0) / 2) / Double(f.height / 2)
+            return -0.5 * (x * x + y * y)
+        }
+        let byPlace = near.max { place($0) < place($1) } ?? closest
+        var scores: [Int: Double] = [:]
+        if let prior, near.count > 1 {
+            for i in near { if let v = prior(targets[i].letter!), v.isFinite { scores[i] = v } }
+        }
+        guard let best = scores.values.max() else { return (byPlace, false, byPlace) }
+        func total(_ i: Int) -> Double { place(i) + weight * max((scores[i] ?? -.infinity) - best, -3) }
+        let chosen = near.max { total($0) < total($1) } ?? byPlace
+        return (chosen, chosen != byPlace, byPlace)
     }
 }
