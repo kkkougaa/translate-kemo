@@ -83,7 +83,7 @@ final class TouchPredictionTests: XCTestCase {
         for (sigma, drift) in [(5.0, 0.0), (7.0, 0.0), (6.0, 5.0)] {
             var results: [String: (keys: Int, words: Int)] = [:]
             var total = 0
-            let ways: [(String, Double?)] = [("옛", nil), ("새0", 0), ("새.14", 0.14), ("새.24", 0.24), ("새.38", 0.38)]
+            let ways: [(String, Double?)] = [("옛", nil), ("새0", 0), ("새.08", 0.08), ("새.14", 0.14), ("새.24", 0.24)]
             for round in 0..<4 {
                 var random = Random(state: UInt64(round + 1) &* 0x9E3779B97F4A7C15)
                 for word in words {
@@ -98,7 +98,7 @@ final class TouchPredictionTests: XCTestCase {
                         for (c, p) in zip(word, touches) {
                             let start = CACurrentMediaTime()
                             let chosen = weight.map { newChoice(p, typed: typed, weight: $0) } ?? oldChoice(p, typed: typed)
-                            if name == "새.24" { timing.calls += 1; timing.seconds += CACurrentMediaTime() - start }
+                            if name == "새.14" { timing.calls += 1; timing.seconds += CACurrentMediaTime() - start }
                             if chosen == c { right += 1 }
                             typed.append(chosen)
                         }
@@ -112,7 +112,7 @@ final class TouchPredictionTests: XCTestCase {
                 return String(format: "%@ 키 %.1f%% 단어 %.1f%%", name, Double(r.keys) * 100 / Double(total), Double(r.words) * 100 / Double(words.count * 4))
             }.joined(separator: " | ")
             print("=====EVAL 흔들림 \(sigma)pt 치우침 \(drift)pt: \(line)")
-            XCTAssertGreaterThanOrEqual(results["새.24"]!.keys, results["옛"]!.keys - total / 200, "새 방식이 옛 방식보다 0.5%p 넘게 나쁘면 안 된다")
+            XCTAssertGreaterThanOrEqual(results["새.14"]!.keys, results["옛"]!.keys - total / 200, "새 방식이 옛 방식보다 0.5%p 넘게 나쁘면 안 된다")
         }
         print(String(format: "=====EVAL 키 하나 고르는 데 평균 %.2fms (%d번)", timing.seconds * 1000 / Double(max(timing.calls, 1)), timing.calls))
     }

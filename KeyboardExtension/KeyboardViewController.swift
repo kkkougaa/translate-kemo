@@ -1909,9 +1909,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 설정의 보정 세기: 약하게 / 보통 / 강하게 = 다음 글자 점수를 믿는 정도 (KeyStack.predictionWeight).
-    /// 키 사이 경계를 약 3 / 5 / 8pt 까지 옮긴다 (아이폰 기본 키보드는 2~8pt).
+    /// 키 사이 경계를 약 2 / 3 / 5pt 까지 옮긴다 (아이폰 기본 키보드는 2~8pt).
     static func loadCorrection() {
-        let levels = [0.14, 0.24, 0.38]
+        let levels = [0.08, 0.14, 0.24]
         KeyStack.predictionWeight = levels[min(max(KeyFeedback.correction, 0), 2)]
     }
 
@@ -2581,9 +2581,10 @@ final class KeyStack: UIStackView {
     /// 다음 글자 점수 (지금까지 친 키 + 이 글자가 말이 되는 정도, 로그 확률). nil 이면 위치로만 고른다
     /// (단어 첫 글자, 비밀번호 칸, 기호 자판, 보정 끔).
     var prior: ((Character) -> Double?)?
-    /// 다음 글자 점수를 얼마나 믿을지 (설정의 보정 세기). 키 사이 경계를 약 3 / 5 / 8pt 까지 옮긴다:
-    /// 아이폰 기본 키보드를 시뮬레이터에서 재 보니 다음 글자에 따라 경계가 2~8pt 움직였다.
-    static var predictionWeight = 0.24
+    /// 다음 글자 점수를 얼마나 믿을지 (설정의 보정 세기). 키 사이 경계를 약 2 / 3 / 5pt 까지 옮긴다
+    /// (아이폰 기본 키보드는 2~8pt). TouchPredictionTests 에서 흔들린 터치로 재 보니 0.14 가 제일 좋았고
+    /// (단어 96.8% → 98.6%), 0.38 은 옛 방식보다 나빴다.
+    static var predictionWeight = 0.14
     /// A password or one-time-code field: nothing about its keys goes in the slip log.
     var sensitive = false
     /// Where the latest touch went down, for typing correction.
