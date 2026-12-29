@@ -58,20 +58,31 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(gone("ㅋ", "ㅋ", "ㅋㅋ", "ㅋㅋㅋ", false), false)
     }
 
-    /// 배운 터치 영역은 설정한 한도 (기본 20%) 까지만 옮긴다
+    /// 배운 터치 영역은 보정 세기에 따른 한도 (약하게 15% / 보통 20% / 강하게 25%) 까지만 옮긴다
     func testTouchShiftLimit() {
         let d = LanguagePreferences.defaults
-        let saved = [TouchCalibration.key, TouchCalibration.maxShiftKey].map { ($0, d?.object(forKey: $0)) }
+        let saved = [TouchCalibration.key, KeyFeedback.correctionKey].map { ($0, d?.object(forKey: $0)) }
         defer { for (key, value) in saved { d?.set(value, forKey: key) } }
         d?.set("k:10:300:-300", forKey: TouchCalibration.key) // 평균 오른쪽 30pt, 위 30pt
-        d?.removeObject(forKey: TouchCalibration.maxShiftKey)
+        d?.removeObject(forKey: KeyFeedback.correctionKey)
         let size = CGSize(width: 30, height: 40)
         XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 6, accuracy: 0.01)
         XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dy ?? 0, -8, accuracy: 0.01)
-        d?.set(0.1, forKey: TouchCalibration.maxShiftKey)
-        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 3, accuracy: 0.01)
-        d?.set(0.9, forKey: TouchCalibration.maxShiftKey) // 범위 밖은 30% 로
-        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 9, accuracy: 0.01)
+        d?.set(0, forKey: KeyFeedback.correctionKey)
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 4.5, accuracy: 0.01)
+        d?.set(2, forKey: KeyFeedback.correctionKey)
+        XCTAssertEqual(TouchCalibration().offset("k", size: size)?.dx ?? 0, 7.5, accuracy: 0.01)
+    }
+
+    /// 일본어로 뜻 없는 읽기보다 온전한 한글이 먼저 (to → 새, と 아님)
+    func testCleanHangulOverMeaninglessKana() {
+        let h = KeyboardViewController.makeHeuristic(preferences: LanguagePreferences(order: [.korean, .japanese, .english]))
+        for previous: Language? in [nil, .korean, .japanese] {
+            let d = h.decide("to", context: DecisionContext(previousLanguage: previous))
+            print("DECIDE to after \(String(describing: previous)) → \(d.output) \(d.explanation)")
+            XCTAssertNotEqual(d.output, "と", "\(String(describing: previous))")
+        }
+        XCTAssertEqual(h.decide("arigatou", context: DecisionContext()).output, "ありがとう")
     }
 
     /// 오타 후보를 앞뒤 말에 맞게 고른다

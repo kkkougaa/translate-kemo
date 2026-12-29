@@ -61,12 +61,9 @@ final class TouchCalibration {
     // per-key splay (k hit +37pt right, f/r −36 left) would take a month to kick in at 8; maxShift
     // caps a bad average, so a lower bar is bounded-safe.
     static let key = "touchCalibration", minSamples = 6.0
-    /// 터치 영역을 옮기는 한도 (키 크기의 배수). 설정에서 10~30%, 기본 20%: 키 사이 틈까지는 쓰고 옆 키는 거의 안 침범한다
-    static let maxShiftKey = "kbTouchShift", maxShiftDefault = 0.2, maxShiftRange = 0.1...0.3
-    static var maxShift: Double {
-        let v = LanguagePreferences.defaults?.object(forKey: maxShiftKey) as? Double ?? maxShiftDefault
-        return min(max(v, maxShiftRange.lowerBound), maxShiftRange.upperBound)
-    }
+    /// 터치 영역을 옮기는 한도 (키 크기의 배수): 설정의 터치 보정 세기 하나로 정한다
+    /// (약하게 15% / 보통 20% / 강하게 25%). 키 사이 틈까지는 쓰고 옆 키는 거의 안 침범한다
+    static var maxShift: Double { [0.15, 0.2, 0.25][min(max(KeyFeedback.correction, 0), 2)] }
     private var samples: [Character: (n: Double, x: Double, y: Double)] = [:]
 
     init() {

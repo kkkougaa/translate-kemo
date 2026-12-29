@@ -15,7 +15,6 @@ struct TLKeyboardPage: View {
     @AppStorage(KeyHaptics.styleKey, store: LanguagePreferences.defaults) private var hapticStyle = KeyHaptics.Style.tap.rawValue
     @AppStorage(KeyFeedback.hintStyleKey, store: LanguagePreferences.defaults) private var hintStyle = 1
     @AppStorage(KeyFeedback.correctionKey, store: LanguagePreferences.defaults) private var correction = 1
-    @AppStorage(TouchCalibration.maxShiftKey, store: LanguagePreferences.defaults) private var touchShift = TouchCalibration.maxShiftDefault
     @AppStorage("kbSpellEngine", store: LanguagePreferences.defaults) private var spellEngine = "apple"
     @State private var hapticPreview = KeyHaptics()
 
@@ -110,7 +109,7 @@ struct TLKeyboardPage: View {
                 Toggle("자주 틀리는 맞춤법 고치기", isOn: $preferences.spellFix)
                 Toggle("가장자리 터치 보정", isOn: $preferences.touchCorrection)
                 if preferences.touchCorrection {
-                    Picker("보정 세기", selection: $correction) {
+                    Picker("터치 보정 세기", selection: $correction) {
                         Text("약하게").tag(0)
                         Text("보통").tag(1)
                         Text("강하게").tag(2)
@@ -122,26 +121,13 @@ struct TLKeyboardPage: View {
             } header: {
                 Text("추천과 교정")
             } footer: {
-                Text("가장자리 터치 보정: 아이폰 키보드처럼 다음에 올 글자를 미리 보고, 그 키의 가장자리를 몰래 조금 넓혀요. 키 가운데를 누르면 늘 그 키예요. 오타가 많으면 강하게, 엉뚱하게 바뀌면 약하게.\n"
+                Text("가장자리 터치 보정: 아이폰 키보드처럼 다음에 올 글자를 미리 보고, 그 키의 가장자리를 몰래 조금 넓혀요. 키 가운데를 누르면 늘 그 키고, 바뀐 글자를 지우고 같은 자리를 다시 누르면 누른 대로 쳐요. 세기 하나로 다음 글자 보정과 배운 터치 위치를 옮기는 정도 (15/20/25%) 가 같이 정해져요. 오타가 많으면 강하게, 엉뚱하게 바뀌면 약하게.\n"
                      + "맞춤법 고치기: 몇일 → 며칠, 할께 → 할게, 됬다 → 됐다, 어떻해 → 어떡해 처럼 소리 나는 대로 쓴 말을 스페이스에서 고쳐요. 고친 직후 추천 줄에 뜨는 원래 단어를 누르면 되돌리고, 다음부터 안 고쳐요.")
             }
 
             Section {
                 Toggle("주변 키 후보", isOn: $preferences.nearbyKeys)
                 Toggle("내 터치에 맞추기", isOn: $preferences.adaptToTouch)
-                if preferences.adaptToTouch {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("터치 영역 이동 한도")
-                            Spacer()
-                            Text("\(Int((touchShift * 100).rounded()))%").foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Slider(value: $touchShift, in: TouchCalibration.maxShiftRange, step: 0.05) { editing in
-                            if !editing { KeyboardLive.bump() }
-                        }
-                        .accessibilityLabel("터치 영역 이동 한도")
-                    }
-                }
                 Toggle("위로 쓸어 영문 입력 (ㅂ → q)", isOn: $preferences.swipeSymbols)
                 NavigationLink("엄지 터치 지도") { TLTouchMapView() }
                 NavigationLink("문장 10개로 맞추기") { TLCalibrationPage() }
@@ -150,7 +136,7 @@ struct TLKeyboardPage: View {
             } header: {
                 Text("오타 도움")
             } footer: {
-                Text("주변 키 후보: 옆 키 쪽을 누른 단어에 그 키로 만든 단어를 후보로 보여 줘요. 내 터치에 맞추기: 고른 후보로 키마다 내가 누르는 위치를 배워요. 이동 한도: 배운 쪽으로 키 영역을 얼마나 옮길지예요 (기본 20%). 옆 키를 뺏기면 줄이세요. 스페이스를 누른 채 좌우로 밀면 커서가 움직여요.")
+                Text("주변 키 후보: 옆 키 쪽을 누른 단어에 그 키로 만든 단어를 후보로 보여 줘요. 내 터치에 맞추기: 고른 후보로 키마다 내가 누르는 위치를 배워요. 옮기는 정도는 위의 터치 보정 세기를 따라요. 스페이스를 누른 채 좌우로 밀면 커서가 움직여요.")
             }
 
             Section {

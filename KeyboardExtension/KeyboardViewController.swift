@@ -1911,8 +1911,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 설정의 보정 세기: 약하게 / 보통 / 강하게 = 다음 글자 점수를 믿는 정도 (KeyStack.predictionWeight).
     /// 키 사이 경계를 약 2 / 3 / 5pt 까지 옮긴다 (아이폰 기본 키보드는 2~8pt).
     static func loadCorrection() {
-        let levels = [0.08, 0.14, 0.24]
-        KeyStack.predictionWeight = levels[min(max(KeyFeedback.correction, 0), 2)]
+        let level = min(max(KeyFeedback.correction, 0), 2)
+        KeyStack.predictionWeight = [0.08, 0.14, 0.24][level]
+        KeyStack.coreInset = [0.12, 0.15, 0.18][level]
     }
 
     /// How likely the keys are as a word in any enabled language (average log-probability per key).
@@ -2620,7 +2621,19 @@ final class KeyStack: UIStackView {
         let targets = keys.indices.map { i in
             Target(frame: frames[i], letter: Self.letter(keys[i]), offset: offsets[ObjectIdentifier(keys[i])])
         }
-        let choice = Self.choose(shifted, targets, reach: reach, weight: Self.predictionWeight, prior: prior)
+        // 뒤집힌 터치 뒤 3초 안에 키 반 폭쯤 안을 다시 누르면 위치로만 (그 사이 지우기는 눌러도 된다).
+        // iOS 는 한 터치에 hitTest 를 두 번 부른다: 같은 터치 (같은 시각) 는 다시 누른 게 아니다
+        let now = event?.timestamp ?? CACurrentMediaTime()
+        let keyWidth = frames.first?.width ?? 30
+        let sameTouch = lastFlip.map { $0.at == now } ?? false
+        let retap = sameTouch ? lastFlip!.retap : lastFlip.map {
+            now - $0.at < 3 && hypot(shifted.x - $0.point.x, shifted.y - $0.point.y) < keyWidth * 0.6 } == true
+        let choice = Self.choose(shifted, targets, reach: reach, weight: Self.predictionWeight, prior: retap ? nil : prior)
+        let onDelete = choice.map { keys[$0.index].accessibilityLabel == "delete" } ?? false
+        if choice?.flipped == true { lastFlip = (shifted, now, false) }
+        else if retap { lastFlip = (lastFlip!.point, now, true) } // 계속 같은 자리를 누르면 계속 누른 대로
+        else if !onDelete, !sameTouch { lastFlip = nil }
+        if retap, !sensitive { TraceLog.write("RETAP 위치대로") }
         guard let nearest = (inside ? nil : endLetterOwning(shifted)) ?? choice.map({ keys[$0.index] }) else { return hit }
         if let choice, choice.flipped, nearest === keys[choice.index], !sensitive {
             let line = "PREDICT \(nearest.accessibilityLabel ?? "") (위치로는 \(keys[choice.byPlace].accessibilityLabel ?? ""))"
@@ -2697,8 +2710,12 @@ final class KeyStack: UIStackView {
         return Character(c.lowercased())
     }
 
-    /// 키 가운데 이만큼 (가장자리에서 키 크기의 몫) 안은 늘 그 키: 다음 글자 점수가 아무리 커도 안 뺏긴다
-    static let coreInset: CGFloat = 0.2
+    /// 키 가운데 이만큼 (가장자리에서 키 크기의 몫) 안은 늘 그 키: 다음 글자 점수가 아무리 커도 안 뺏긴다.
+    /// 보통 0.15 (키의 70%), 약하게 0.12 (76%), 강하게 0.18 (64%): 보정 세기를 따른다 (loadCorrection)
+    static var coreInset: CGFloat = 0.15
+    /// 다음 글자 점수가 위치를 뒤집은 마지막 터치. 그 뒤 지우기만 누르고 (또는 바로) 같은 자리를 다시 누르면
+    /// 그땐 누른 대로: 키보드가 우긴 글자를 지우고 다시 누른 건 그 키를 원한 것 (애플 키보드도 그렇다)
+    private var lastFlip: (point: CGPoint, at: TimeInterval, retap: Bool)?
 
     /// 누른 자리의 키 (애플 특허 US 8,232,973 · 지보드의 공간 모델 × 언어 모델):
     /// 1. 글자 아닌 키 위 → 그 키. 2. 글자 키의 가운데 → 그 키. 3. 둘레에서 제일 가까운 키가 글자 아닌 키 → 그 키.

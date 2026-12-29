@@ -472,6 +472,17 @@ public final class HeuristicEngine: DecisionEngine, @unchecked Sendable {
             }
         }
 
+        // 일본어로는 뜻이 없는 읽기 (영문이 섞인 가나, 가나 한 글자 to → と, 일본어 단어장에 없는 짧은 가나) 인데
+        // 한국어로는 낱자 없이 온전한 글자로 짜이면 (to → 새, 사전에 없어도) 한국어. 일본어 문장 안의 단어장 단어는 그대로.
+        if scores[0].0 == .japanese, segmented == nil, let j, let kScore = k,
+           kScore.composition.strayJamo.isEmpty, !kScore.composition.syllables.isEmpty,
+           let koreanIndex = scores.firstIndex(where: { $0.0 == .korean }) {
+            let finished = context.partial ? RomajiComposer.compose(keys, partial: false) : j.composition
+            let word = japanese?.isKnownWord(finished.text) == true && (inJapaneseContext || japanese?.isCommonWord(finished.text) == true)
+            let meaningless = finished.strayLetters > 0 || finished.kanaCount <= 1 || (!knownJapaneseWord && !word)
+            if meaningless { scores.swapAt(0, koreanIndex) }
+        }
+
         let (language, best) = scores[0]
         let runnerUp = scores.count > 1 ? scores[1] : nil
         let margin = best - (runnerUp?.1 ?? best - 5)
