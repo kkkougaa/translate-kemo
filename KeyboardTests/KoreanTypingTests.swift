@@ -122,4 +122,68 @@ final class KoreanTypingTests: XCTestCase {
             print(String(format: "TWOSLIP %@ → %@ %.1fms", wrong, out ?? "nil", (CACurrentMediaTime() - s) * 1000))
         }
     }
+
+    /// 드문 단어와 붙여 쓴 말의 오타 (고챠준다고, 쓰거싳은데): 멀쩡한 말은 그대로
+    @MainActor func testWideFix() throws {
+        let model = heuristic.korean
+        func wide(_ word: String) throws -> String? {
+            let keys = try XCTUnwrap(DubeolsikLayout.keys(for: word), word)
+            let start = CACurrentMediaTime()
+            let fix = Suggestions.koreanWide(word: word, keys: keys, model: model)
+            print(String(format: "=====EVAL WIDE %@ → %@ %.1fms", word, fix ?? "nil", (CACurrentMediaTime() - start) * 1000))
+            return fix
+        }
+        for (typed, right) in [("고챠준다고", "고쳐준다고"), ("고챠줘", "고쳐줘"), ("고챠주냐", "고쳐주냐"),
+                               ("쓰거싳은데", "쓰고싶은데"), ("쓰거싶은데", "쓰고싶은데"), ("하고싳어", "하고싶어")] {
+            XCTAssertEqual(try wide(typed), right, typed)
+        }
+        for word in ["고쳐주냐", "고쳐준다고", "쓰고싶은데", "쓰고싶었는데", "올라와버려", "안녕하세요", "오타가", "장음", "댕댕이", "갓생"] {
+            XCTAssertNil(try wide(word), word)
+        }
+    }
+
+    /// 후보 줄에서 ちゅっt 를 고르면 chutt 가 아니라 ちゅっ 가 들어간다
+    @MainActor func testSokuonAtEnd() {
+        func type(_ keys: String) -> (InputSession, FakeClient) {
+            let session = KeyboardViewController.makeSession(converter: nil, preferences: LanguagePreferences(order: [.japanese, .korean, .english]))
+            let client = FakeClient()
+            for c in keys { _ = session.handle(.letter(c), client: client) }
+            return (session, client)
+        }
+        let (session, client) = type("chutt")
+        XCTAssertEqual(client.marked, "ちゅっt")
+        XCTAssertEqual(session.sokuonLetter, "t")
+        session.commitKana(client: client)
+        XCTAssertEqual(client.text, "ちゅっ")
+        // っ 다음에 이어 치면 그대로, っ 가 아닌 자음은 안 뗀다
+        XCTAssertEqual(type("chotto").0.sokuonLetter, "")
+        XCTAssertEqual(type("watashihag").0.sokuonLetter, "")
+        XCTAssertEqual(type("tt").0.sokuonLetter, "")
+        let (greeting, field) = type("arigatou")
+        greeting.commitKana(client: field)
+        XCTAssertEqual(field.text, "ありがとう")
+    }
+}
+
+/// 글자 칸 흉내: 확정된 글 뒤에 치던 글이 붙는다
+private final class FakeClient: TextClient {
+    private(set) var text = ""
+    private(set) var marked = ""
+    private var all: NSString { (text + marked) as NSString }
+
+    func setMarkedText(_ text: String) { marked = text }
+    func setMarkedText(_ text: String, replacing range: NSRange) {
+        self.text = all.replacingCharacters(in: range, with: "")
+        marked = text
+    }
+    func insertText(_ text: String, replacing range: NSRange?) {
+        if let range { self.text = all.replacingCharacters(in: range, with: text) } else { self.text += text }
+        marked = ""
+    }
+    func selectedRange() -> NSRange { NSRange(location: all.length, length: 0) }
+    func markedRange() -> NSRange {
+        marked.isEmpty ? NSRange(location: NSNotFound, length: 0)
+            : NSRange(location: (text as NSString).length, length: (marked as NSString).length)
+    }
+    func text(in range: NSRange) -> String? { NSMaxRange(range) <= all.length ? all.substring(with: range) : nil }
 }

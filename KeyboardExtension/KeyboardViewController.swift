@@ -1423,7 +1423,7 @@ final class KeyboardViewController: UIInputViewController {
             if !session.typingCandidates.isEmpty {
                 TraceLog.write("KEY return → kana \(client.marked)")
                 noteWordLanguage(.japanese) // 엔터로 확정한 일본어도 센다
-                session.commit(client: client)
+                session.commitKana(client: client)
                 forgetTouches()
                 refreshCandidates()
                 return
@@ -1804,11 +1804,13 @@ final class KeyboardViewController: UIInputViewController {
         let leftover = session.lastTrace?.decision.language == .japanese && word.contains(where: \.isASCII)
         // With the bar's suggestions off, the fix is looked up only here, on Space.
         let current = Self.preferences?.suggestions == false ? wordSuggestions()?.suggestions : suggestions
-        // 한 군데 실수로 못 찾은 한국어는 두 군데까지 (스페이스에서만 찾아서 치는 동안엔 안 느려진다)
+        // 자주 쓰는 단어로 못 고친 한국어는 드문 단어·붙여 쓴 말까지, 그다음 두 군데 실수까지
+        // (스페이스에서만 찾아서 치는 동안엔 안 느려진다)
         let twoSlips = Self.preferences?.autocorrect != false && session.lastTrace?.decision.language == .korean
             && current?.autocorrect == nil && personalFix() == nil
-            ? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean,
-                                         before: KoreanContext.lastWord(of: prefix))
+            ? Suggestions.koreanWide(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
+                ?? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean,
+                                              before: KoreanContext.lastWord(of: prefix))
             : nil
         // 배운 고침이라도 친 게 사전에 있는 말이면 스페이스로는 안 바꾼다 (후보 줄 맨 앞에만)
         let learned = personalFix().flatMap { Suggestions.isRealWord(word, korean: heuristic.korean) ? nil : $0 }
@@ -2054,12 +2056,13 @@ final class KeyboardViewController: UIInputViewController {
         let conversion = session.conversion
         var candidates = conversion?.candidates ?? Array(session.typingCandidates.prefix(30))
         // 일본어를 치는 중: 맨 앞은 친 히라가나 그대로 (고른 칸), 한자 후보는 그 뒤에
-        let kana = conversion == nil && !candidates.isEmpty ? client.marked : ""
+        // (ちゅっt 의 t 는 っ 를 만들려고 두 번 친 것이라 뗀다: 누르면 ちゅっ)
+        let kana = conversion == nil && !candidates.isEmpty ? String(client.marked.dropLast(session.sokuonLetter.count)) : ""
         if !kana.isEmpty {
             candidates.removeAll { $0.text == kana }
             addCandidate(kana, selected: true) { [unowned self] in
                 noteWordLanguage(.japanese) // 후보 줄로 확정한 일본어도 센다 (스페이스를 안 거친다)
-                session.commit(client: client)
+                session.commitKana(client: client)
                 forgetTouches()
                 refreshCandidates()
             }

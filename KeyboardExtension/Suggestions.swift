@@ -150,6 +150,74 @@ struct Suggestions: Equatable {
         return best?.word
     }
 
+    /// translate-kemo: 자주 쓰는 단어로는 못 고친 한국어 (스페이스에서만). 두 가지로 찾는다:
+    /// 드문 단어 (고챠준다고 → 고쳐준다고), 그리고 앞말과 뒷말을 따로 고쳐 붙인 것 (쓰거싳은데 → 쓰고 + 싶은데,
+    /// 고챠주냐 → 고쳐 + 주냐). 드문 단어 목록엔 사투리·오타도 있어서, 친 글에 이상한 음절이나 처음 보는 음절 짝이
+    /// 있을 때만, 1등이 2등보다 세 배 넘게 그럴듯할 때만 고친다. 두 군데 틀린 건 이상한 음절이 있을 때만.
+    static func koreanWide(word: String, keys: String, model: KoreanModel) -> String? {
+        guard (2...12).contains(word.count), !model.isVocabularyWord(word), model.vocabularyCount(word) < 3,
+              !hasKnownStem(word, model), HangulComposer.compose(keys: keys)?.isBroken == false else { return nil }
+        let odd = word.contains { isOdd($0, model) }
+        guard odd || model.hasUnseenPair(word) else { return nil }
+        let count = { (w: String) in max(model.vocabularyCount(w), model.isVocabularyWord(w) ? 10 : 0) }
+        let chars = Array(word)
+        let splits = chars.count < 3 ? [] : (1..<chars.count).map { (String(chars[..<$0]), String(chars[$0...])) }
+        // 그대로도 아는 말 둘을 붙인 것이면 (올라와버려) 오타가 아니다
+        guard !splits.contains(where: { joins($0.0, $0.1) && count($0.0) >= 10 && count($0.1) >= 10 }) else { return nil }
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        guard (checker.completions(forPartialWordRange: range, in: word, language: "ko_KR") ?? []).isEmpty else { return nil }
+
+        // 실수 하나마다 3 을 뺀 로그 빈도
+        var scores: [String: Double] = [:]
+        func add(_ w: String, _ score: Double) { if w != word { scores[w] = max(scores[w] ?? -.infinity, score) } }
+        for w in oneSlipWords(keys, length: word.count) {
+            let n = model.vocabularyCount(w)
+            if n >= 2 { add(w, log(Double(n)) - 3) }
+        }
+        for (head, tail) in splits {
+            guard let headKeys = DubeolsikLayout.keys(for: head), let tailKeys = DubeolsikLayout.keys(for: tail) else { continue }
+            func known(_ part: String, _ partKeys: String) -> [(word: String, slips: Int, count: Int)] {
+                var out: [(word: String, slips: Int, count: Int)] = []
+                let own = count(part)
+                if own >= 10 { out.append((word: part, slips: 0, count: own)) }
+                for w in oneSlipWords(partKeys, length: part.count) where w != part {
+                    let n = count(w)
+                    if n >= 10 { out.append((word: w, slips: 1, count: n)) }
+                }
+                return out
+            }
+            let heads = known(head, headKeys)
+            guard !heads.isEmpty else { continue }
+            let tails = known(tail, tailKeys)
+            for h in heads {
+                for t in tails where h.slips + t.slips <= (odd ? 2 : 1) && joins(h.word, t.word) {
+                    add(h.word + t.word, log(Double(min(h.count, t.count)) * 0.05) - 3 * Double(h.slips + t.slips))
+                }
+            }
+        }
+        let best = scores.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(2)
+        guard let first = best.first else { return nil }
+        if let second = best.dropFirst().first, first.value - second.value < log(3) { return nil }
+        return first.key
+    }
+
+    /// `keys` 에서 한 군데만 바꿔 나오는, 낱자가 안 남고 음절 수가 같은 말
+    private static func oneSlipWords(_ keys: String, length: Int) -> Set<String> {
+        Set(oneSlip(keys).compactMap { k in
+            guard let c = HangulComposer.compose(keys: k), c.strayJamo.isEmpty, c.text.count == length else { return nil }
+            return c.text
+        })
+    }
+
+    /// 흔히 붙여 쓰는 앞말 + 뒷말인가: ~고 + 싶/있 (쓰고싶은데), ~아/어 + 주다·보다·버리다·놓다·두다·지다 (고쳐주냐)
+    static func joins(_ head: String, _ tail: String) -> Bool {
+        guard let last = head.last, let first = tail.first else { return false }
+        if last == "고" { return "싶있".contains(first) }
+        guard let value = last.unicodeScalars.first?.value, (0xAC00...0xD7A3).contains(value), (value - 0xAC00) % 28 == 0,
+              [0, 1, 4, 5, 6, 9, 10, 14].contains((value - 0xAC00) % 588 / 28) else { return false } // ㅏㅐㅓㅔㅕㅘㅙㅝ
+        return "주줘줬준줄줍줌봐봤보본볼봅놔놨놓뒀둬두둔둘버졌져지진질".contains(first)
+    }
+
     /// Words one neighbor key away from a word that is itself fine, where `near` says the touch at
     /// that key lay close to the neighbor (Kej's nearby-key suggestions): offered, never put in.
     static func nearby(keys: String, korean: KoreanModel?, english: EnglishModel?, near: (Int, Character) -> Bool) -> Suggestions {

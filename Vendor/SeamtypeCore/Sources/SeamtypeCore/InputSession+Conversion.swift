@@ -160,6 +160,8 @@ extension InputSession {
             // Letters still waiting for their vowel when the phrase ends go in as shown
             // (watashihag → わたしはg, not わたしhag); only n becomes ん.
             let typed = RomajiComposer.compose(keys, partial: true)
+            // translate-kemo: ちゅっt 의 t 는 っ 를 만든 글자다: ちゅっ
+            if !sokuonLetter.isEmpty { return String(typed.text.dropLast(sokuonLetter.count)) }
             if typed.strayLetters == 0, !typed.pending.isEmpty { return RomajiComposer.compose(keys, partial: false).text }
             if let segments = segmenter?.segment(keys) { return JapaneseSegmenter.text(segments) }
         }
@@ -604,6 +606,23 @@ extension InputSession {
         guard !kana.isEmpty else { return [] }
         let candidates = conversionCandidates(for: kana)
         return candidates.filter(\.leads) + candidates.filter { !$0.leads }
+    }
+
+    /// translate-kemo: っ 로 끝내려고 두 번 친 자음의 남은 글자 (chutt → ちゅっt 의 t), 없으면 "".
+    /// っ 앞에 가나가 있을 때만: tt 만 친 것은 그대로 둔다.
+    public var sokuonLetter: String {
+        let typed = RomajiComposer.compose(keys, partial: true)
+        guard typed.strayLetters == 0, typed.pending.count == 1, typed.kanaCount >= 2,
+              typed.text.dropLast().last == "っ", keys.suffix(2).lowercased() == String(repeating: typed.pending.lowercased(), count: 2)
+        else { return "" }
+        return typed.pending
+    }
+
+    /// translate-kemo: 후보 줄에 보인 일본어를 그대로 확정한다. `commit` 은 끝난 단어로 언어를 다시 정해서
+    /// ちゅっt 를 골라도 chutt 가 들어갔다. 사용자가 언어를 바꾼 게 아니라서 배우지는 않는다.
+    public func commitKana(client: TextClient) {
+        if conversion == nil, forced == nil, !keys.isEmpty { forced = .japanese; forcedByUser = false }
+        commit(client: client)
     }
 
     /// REA (iOS): picks one of `typingCandidates`, as Space then a tap on it would.
