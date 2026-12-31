@@ -114,6 +114,12 @@ public final class JapaneseModel: @unchecked Sendable {
     /// A clean kana word occurring in Japanese sentences (2+ kana, count >= 10).
     public func isKnownWord(_ kana: String) -> Bool { words[kana] != nil }
 
+    /// translate-kemo: 아는 단어의 빈도 (로그 확률), 모르는 단어면 nil
+    func wordLogProbability(_ kana: String) -> Double? {
+        words[kana].map { log(Double($0) / wordTotal) }
+    }
+    private lazy var wordTotal = Double(max(words.values.reduce(0, +), 1))
+
     /// A high-frequency Japanese kana word (count >= `commonWordCount`).
     public func isCommonWord(_ kana: String) -> Bool { (words[kana] ?? 0) >= Self.commonWordCount }
 

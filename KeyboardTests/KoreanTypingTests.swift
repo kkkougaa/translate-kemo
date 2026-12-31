@@ -163,6 +163,32 @@ final class KoreanTypingTests: XCTestCase {
         greeting.commitKana(client: field)
         XCTAssertEqual(field.text, "ありがとう")
     }
+
+    /// 로마자 오타의 후보: 멀쩡한 일본어·영어·치는 중인 말에는 안 뜬다
+    @MainActor func testRomajiTypos() throws {
+        let model = try XCTUnwrap(JapaneseModel.shared)
+        func fixes(_ keys: String) -> [String] {
+            let start = CACurrentMediaTime()
+            let out = model.typoFixes(for: keys, slips: Suggestions.oneSlip(keys)).map(\.kana)
+            print(String(format: "=====EVAL ROMAJI %@ → %@ %.1fms", keys, out.joined(separator: " "), (CACurrentMediaTime() - start) * 1000))
+            return out
+        }
+        for (keys, kana) in [("arigstou", "ありがとう"), ("arigatougozaimasi", "ありがとうございます"), ("onegsishimasu", "おねがいします"),
+                             ("daisuji", "だいすき"), ("yorosjiku", "よろしく"), ("ganbstte", "がんばって")] {
+            XCTAssertEqual(fixes(keys).first, kana, keys)
+        }
+        for keys in ["arigatou", "ohayou", "kawaii", "daisuki", "arigat", "chutt", "hello", "github", "keyboard", "thank"] {
+            XCTAssertEqual(fixes(keys), [], keys)
+        }
+        // 고르면 로마자가 고쳐지고, 이어서 확정된다
+        let session = KeyboardViewController.makeSession(converter: nil, preferences: LanguagePreferences(order: [.japanese, .korean, .english]))
+        let client = FakeClient()
+        for c in "arigstou" { _ = session.handle(.letter(c), client: client) }
+        session.retypeJapanese("arigatou", client: client)
+        XCTAssertEqual(client.marked, "ありがとう")
+        session.commitKana(client: client)
+        XCTAssertEqual(client.text, "ありがとう")
+    }
 }
 
 /// 글자 칸 흉내: 확정된 글 뒤에 치던 글이 붙는다

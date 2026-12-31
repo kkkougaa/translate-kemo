@@ -2129,6 +2129,14 @@ final class KeyboardViewController: UIInputViewController {
                 }
             }
         }
+        // 로마자 오타 (arigstou → ありがとう): 친 것 바로 뒤에 띄운다. 누르면 로마자가 고쳐지고 한자 후보가 이어서 뜬다
+        for (offset, fix) in japaneseTypoFixes().enumerated() where !entries.contains(where: { $0.0 == fix.kana }) {
+            entries.insert((fix.kana, false, { [unowned self] in
+                session.retypeJapanese(fix.keys, client: client)
+                forgetTouches()
+                refreshCandidates()
+            }), at: min(1 + offset, entries.count))
+        }
         // 붙여넣기·클립보드 기록: 늘 띄우지 않고, 번역 아이콘을 꾹 누르거나 빈 막대를 오른쪽으로 밀면 아이콘 두 개
         if !session.keys.isEmpty { clipTools = false }
         if clipTools, entries.isEmpty, hasFullAccess || shotsClipTools, client.sink == nil {
@@ -2224,6 +2232,18 @@ final class KeyboardViewController: UIInputViewController {
                                            correct: Self.preferences?.autocorrect != false))
         default: return nil
         }
+    }
+
+    /// 치는 말이 일본어 로마자를 한 군데 잘못 친 것 같으면 그 읽기들. 영어 단어나 온전한 한글이면 없다.
+    private func japaneseTypoFixes() -> [JapaneseModel.TypoFix] {
+        guard Self.preferences?.autocorrect != false, !sensitive, session.conversion == nil,
+              let japanese = heuristic.japanese, let trace = session.lastTrace, trace.keys == session.keys else { return [] }
+        let keys = session.keys
+        if trace.decision.language != .japanese {
+            guard Self.preferences?.suggestions != false, !heuristic.english.isKnownWord(keys),
+                  HangulComposer.compose(keys: keys)?.isBroken != false else { return [] }
+        }
+        return japanese.typoFixes(for: keys, slips: Suggestions.oneSlip(keys))
     }
 
     /// Finish the session, replacing only the differing end of the displayed word.

@@ -625,6 +625,22 @@ extension InputSession {
         commit(client: client)
     }
 
+    /// translate-kemo: 치던 로마자를 `newKeys` 로 고쳐 일본어로 계속 친다 (오타 후보를 골랐을 때).
+    /// 아직 확정이 아니라서 이어 치거나 한자 후보를 고를 수 있다.
+    public func retypeJapanese(_ newKeys: String, client: TextClient) {
+        guard conversion == nil, !keys.isEmpty, japaneseEnabled else { return }
+        keys = newKeys
+        forced = .japanese
+        forcedByUser = false
+        pinned = nil
+        syllableStart = nil
+        addedNMarker = false
+        heldBoundary = nil
+        liveSuppressed = false
+        liveKept = nil
+        updatePreview(client)
+    }
+
     /// REA (iOS): picks one of `typingCandidates`, as Space then a tap on it would.
     public func choose(typing candidate: ConversionCandidate, client: TextClient) {
         startConversion(client)

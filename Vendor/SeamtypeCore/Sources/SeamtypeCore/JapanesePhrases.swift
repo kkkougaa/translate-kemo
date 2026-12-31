@@ -75,6 +75,8 @@ enum JapanesePhrases {
         return (String(parts[0]), String(parts[parts.count - 1]))
     }
 
+    static let readings = Set(all.map(\.reading))
+
     /// `kana` 를 끝까지 이은 문구 (많아야 `limit` 개). 문장 속에서 시작해도 (ほんとうにありがとうござ) 네 글자부터는 찾는다:
     /// `head` 가 그 앞부분이다.
     static func completions(of kana: String, limit: Int = 2) -> [(head: String, text: String)] {
