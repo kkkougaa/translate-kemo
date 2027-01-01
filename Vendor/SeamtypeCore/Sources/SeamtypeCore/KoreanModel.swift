@@ -29,7 +29,7 @@ public struct KoreanModel: Sendable {
     static let pendingFinalPenalty = 1.0
     /// ㅋㅋ, ㅎㅎ, ㅠㅠ and friends.
     static let chatJamoLogP = -4.0
-    static let chatJamo: Set<Character> = Set("ㅋㅎㅠㅜㄷㅇㄱㅅㅂㄴ")
+    public static let chatJamo: Set<Character> = Set("ㅋㅎㅠㅜㄷㅇㄱㅅㅂㄴ")
 
     /// Where syllable probabilities come from.
     public enum Source: String, Sendable {
