@@ -85,6 +85,37 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(h.decide("arigatou", context: DecisionContext()).output, "ありがとう")
     }
 
+    /// 로마자로도 읽히는 한국어 단어 (새해 = togo = とご) 를 한 글자씩 쳐도 한국어로 들어간다: 언어 순서와 앞말이 무엇이든
+    @MainActor func testKoreanWordsThatReadAsRomaji() throws {
+        let words = ["새해", "모두", "대해", "해야", "냄새", "담배", "해야해", "여태", "덤벼", "마담", "무대", "열려", "초대", "해야돼",
+                     "내야", "두개", "생애", "염려", "현대", "대개"]
+        for order: [Language] in [[.korean, .english, .japanese], [.korean, .japanese, .english], [.japanese, .korean, .english]] {
+            let preferences = LanguagePreferences(order: order), h = KeyboardViewController.makeHeuristic(preferences: preferences)
+            for before in ["", "dkssud ", "arigatou "] {
+                var wrong: [String] = []
+                for word in words {
+                    let session = KeyboardViewController.makeSession(converter: nil, preferences: preferences, heuristic: h)
+                    let client = FakeClient(), keys = try XCTUnwrap(DubeolsikLayout.keys(for: word))
+                    func type(_ text: String) {
+                        for c in text {
+                            let key: InputSession.Key = c.isLetter ? .letter(c) : .printable(c)
+                            if !session.handle(key, client: client) { client.insertText(String(c), replacing: nil) }
+                        }
+                    }
+                    type(before)
+                    let start = client.text
+                    var shown: [String] = []
+                    for c in keys { type(String(c)); shown.append(client.marked) }
+                    type(" ")
+                    let out = client.text.dropFirst(start.count).trimmingCharacters(in: .whitespaces)
+                    if out != word { wrong.append("\(word)→\(out)(\(shown.joined(separator: ",")))") }
+                }
+                print("=====EVAL OVERLAP \(order.map(\.rawValue)) 앞말[\(before)] 틀림 \(wrong.count)/\(words.count) \(wrong.joined(separator: " "))")
+                XCTAssertEqual(wrong, [], "\(order) \(before)")
+            }
+        }
+    }
+
     /// 오타 후보를 앞뒤 말에 맞게 고른다
     @MainActor func testContext() {
         let model = heuristic.korean, context = KoreanContext.shared
