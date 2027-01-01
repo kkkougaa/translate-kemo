@@ -116,6 +116,26 @@ final class KoreanTypingTests: XCTestCase {
         }
     }
 
+    /// 한국어 단어를 치다 한あA 를 한 번 잘못 눌러도 (새해 → とご) 그 단어가 계속 일본어로 바뀌지 않는다. 일본어 단어 (とる) 는 전처럼 기억한다
+    @MainActor func testSlippedSwitchIsNotRemembered() throws {
+        let preferences = LanguagePreferences(order: [.korean, .english, .japanese])
+        for (keys, japanese, next) in [("togo", "とご", "새해"), ("godi", "ごぢ", "해야"), ("toru", "とる", "とる")] {
+            let session = KeyboardViewController.makeSession(converter: nil, preferences: preferences, heuristic: heuristic)
+            session.engine.forget(keys)
+            defer { session.engine.forget(keys) }
+            func type(_ client: FakeClient, switching: Bool) -> String {
+                for c in keys { _ = session.handle(.letter(c), client: client) }
+                for _ in 0..<4 where switching && client.marked != japanese { _ = session.handle(.cycle, client: client) }
+                session.commit(client: client)
+                return client.text
+            }
+            XCTAssertEqual(type(FakeClient(), switching: true), japanese, "바꾼 그때는 일본어로")
+            let after = type(FakeClient(), switching: false)
+            print("=====EVAL SWITCH \(keys) 한 번 바꾼 뒤 → \(after)")
+            XCTAssertEqual(after, next, keys)
+        }
+    }
+
     /// 오타 후보를 앞뒤 말에 맞게 고른다
     @MainActor func testContext() {
         let model = heuristic.korean, context = KoreanContext.shared

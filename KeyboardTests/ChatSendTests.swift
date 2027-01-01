@@ -120,6 +120,16 @@ final class ChatSendTests: XCTestCase {
         XCTAssertEqual(field.real, "ありがとうございます")
     }
 
+    /// 새해 (= togo = とご) 를 실제 키보드에 일본어 사전까지 붙여 쳐도 한자로 바뀌지 않는다
+    func testNewYearStaysKorean() {
+        for (first, next, right) in [("togo", " qhr aksgdl", "새해 복 많이"), ("togo", "qhr aksgdl", "새해복 많이"),
+                                     ("dkssud togo", " qhr", "안녕 새해 복")] {
+            let out = chat(first, next, gap: 0.2, send: false)
+            print("=====EVAL NEWYEAR \(first)\(next) → \(out)")
+            XCTAssertEqual(out, right)
+        }
+    }
+
     func testPauseKeepsWordTogether() {
         for gap in [0.2, 0.4, 0.7] {
             XCTAssertEqual(chat("go", "Tek", gap: gap, send: false), "했다", "\(gap)초 쉬고")
