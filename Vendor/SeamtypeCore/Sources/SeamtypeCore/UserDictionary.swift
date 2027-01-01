@@ -383,7 +383,7 @@ public final class DictionaryEngine: DecisionEngine, @unchecked Sendable {
         guard language == .japanese, let hangul = HangulComposer.compose(keys: keys), hangul.strayJamo.isEmpty,
               hangul.syllables.count >= 2,
               splitter.korean.isKnownWord(hangul.text) || splitter.korean.isVocabularyWord(hangul.text) else { return false }
-        return !JapaneseModel.shared.isKnownWord(RomajiComposer.compose(keys).text)
+        return JapaneseModel.shared?.isKnownWord(RomajiComposer.compose(keys).text) != true
     }
 
     private func entry(for keys: String, app: String?) -> UserDictionary.Entry? {

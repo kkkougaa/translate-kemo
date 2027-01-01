@@ -120,7 +120,7 @@ final class KoreanTypingTests: XCTestCase {
     @MainActor func testSlippedSwitchIsNotRemembered() throws {
         let preferences = LanguagePreferences(order: [.korean, .english, .japanese])
         for (keys, japanese, next) in [("togo", "とご", "새해"), ("godi", "ごぢ", "해야"), ("toru", "とる", "とる")] {
-            let session = KeyboardViewController.makeSession(converter: nil, preferences: preferences, heuristic: heuristic)
+            let session = KeyboardViewController.makeSession(converter: nil, preferences: preferences, heuristic: KeyboardViewController.makeHeuristic(preferences: preferences))
             session.engine.forget(keys)
             defer { session.engine.forget(keys) }
             func type(_ client: FakeClient, switching: Bool) -> String {
