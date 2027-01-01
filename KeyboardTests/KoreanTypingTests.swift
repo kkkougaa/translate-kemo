@@ -89,7 +89,7 @@ final class KoreanTypingTests: XCTestCase {
     @MainActor func testKoreanWordsThatReadAsRomaji() throws {
         let words = ["새해", "모두", "대해", "해야", "냄새", "담배", "해야해", "여태", "덤벼", "마담", "무대", "열려", "초대", "해야돼",
                      "내야", "두개", "생애", "염려", "현대", "대개"]
-        for order: [Language] in [[.korean, .english, .japanese], [.korean, .japanese, .english], [.japanese, .korean, .english]] {
+        for order: [LanguagePreferences.Language] in [[.korean, .english, .japanese], [.korean, .japanese, .english], [.japanese, .korean, .english]] {
             let preferences = LanguagePreferences(order: order), h = KeyboardViewController.makeHeuristic(preferences: preferences)
             for before in ["", "dkssud ", "arigatou "] {
                 var wrong: [String] = []
