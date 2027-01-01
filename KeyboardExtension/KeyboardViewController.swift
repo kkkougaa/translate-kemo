@@ -1809,14 +1809,17 @@ final class KeyboardViewController: UIInputViewController {
         let twoSlips = Self.preferences?.autocorrect != false && session.lastTrace?.decision.language == .korean
             && current?.autocorrect == nil && personalFix() == nil
             ? Suggestions.koreanWide(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
-                ?? KoreanSentenceFix.fix(HangulComposer.compose(keys: session.keys)?.text ?? word,
+                ?? KoreanSentenceFix.fix(keys: session.keys,
                                          before: KoreanContext.lastWord(of: prefix), model: heuristic.korean)
                 ?? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean,
                                               before: KoreanContext.lastWord(of: prefix))
             : nil
+        // 깨진 한글을 엔진이 영어로 본 것 (영어 단어도 아니고 영어다운 글자도 아닐 때만)
+        let misread = language == .english && current?.autocorrect == nil && KoreanSentenceFix.isMisreadKorean(keys, english: heuristic.english)
+            ? KoreanSentenceFix.fix(keys: keys, before: KoreanContext.lastWord(of: prefix), model: heuristic.korean) : nil
         // 배운 고침이라도 친 게 사전에 있는 말이면 스페이스로는 안 바꾼다 (후보 줄 맨 앞에만)
         let learned = personalFix().flatMap { Suggestions.isRealWord(word, korean: heuristic.korean) ? nil : $0 }
-        if let fix = learned ?? current?.autocorrect ?? twoSlips ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
+        if let fix = learned ?? current?.autocorrect ?? twoSlips ?? misread ?? (leftover ? Suggestions.english(word: session.keys, model: heuristic.english).autocorrect : nil),
            !PersonalFixes.isVetoed(wrong: word, fix: fix) {
             TraceLog.write("AUTOCORRECT \(word) → \(fix)")
             if !sensitive { SlipLog.write("FIX \(word) → \(fix)") }

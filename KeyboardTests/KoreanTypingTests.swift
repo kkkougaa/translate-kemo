@@ -150,7 +150,7 @@ final class KoreanTypingTests: XCTestCase {
             let first = Suggestions.korean(word: text, keys: keys, model: model).autocorrect
                 ?? Suggestions.koreanWide(word: text, keys: keys, model: model)
             let start = CACurrentMediaTime()
-            let out = first ?? KoreanSentenceFix.fix(text, model: model)
+            let out = first ?? KoreanSentenceFix.fix(keys: keys, model: model)
             print(String(format: "=====EVAL SENTENCE %@ → %@ %.1fms", text, out ?? "nil", (CACurrentMediaTime() - start) * 1000))
             return out
         }
@@ -163,6 +163,29 @@ final class KoreanTypingTests: XCTestCase {
         XCTAssertEqual(Suggestions.korean(word: "같디", keys: "rkxel", model: model, before: { "것" }).autocorrect, "같다")
         for text in ["더비싸진것같다", "민준이랑밥먹었어", "김치볶음밥먹을래", "아이폰키보드가이상해", "오늘뭐먹을래", "진짜웃기다"] {
             XCTAssertNil(try fix(text), text)
+        }
+    }
+
+    /// 깨진 글자 (빠뜨린 키·두 번 누른 키) 와 ㅋㅋ·ㅠㅠ·ㄹㅇ 이 붙은 글
+    @MainActor func testBrokenFix() {
+        let model = heuristic.korean
+        func fix(_ keys: String) -> String? {
+            let start = CACurrentMediaTime()
+            let out = KoreanSentenceFix.fix(keys: keys, model: model)
+            let d = heuristic.decide(keys, context: DecisionContext())
+            print(String(format: "=====EVAL BROKEN %@ → %@ %.1fms (%@, 영어 %.2f)", HangulComposer.compose(keys: keys)?.text ?? keys, out ?? "nil",
+                         (CACurrentMediaTime() - start) * 1000, "\(d.language)", heuristic.english.averageLogProbability(keys.lowercased())))
+            return out
+        }
+        for (keys, right) in [("dkssudgktpy", "안녕하세요"), ("rakdnj", "고마워"), ("rkatkgkqslekk", "감사합니다"),
+                              ("ejqlTlwlsrjtrkxelzz", "더비싸진것같다ㅋㅋ"), ("fddlrjwlsWkaktdltek", "ㄹㅇ이거진짜맛있다")] {
+            XCTAssertEqual(fix(keys), right, keys)
+        }
+        for keys in ["rhakdnjb", "rhakdnjzz", "rcdmsep", "zzzz", "dkssud", "fdakwsp", "dhzzzz"] { XCTAssertNil(fix(keys), keys) }
+        // 영어 오타를 한글로 바꾸지 않는다
+        for word in ["keybaord", "tomorow", "becuase", "recieve", "definately", "langauge", "programing", "github", "youtbue", "instagrm"] {
+            let misread = KoreanSentenceFix.isMisreadKorean(word, english: heuristic.english) ? fix(word) : nil
+            XCTAssertNil(misread, word)
         }
     }
 
