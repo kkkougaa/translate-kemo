@@ -142,6 +142,28 @@ final class KoreanTypingTests: XCTestCase {
         }
     }
 
+    /// 띄어쓰기 없이 이어 친 글의 오타: 키보드와 같은 순서로 고친다
+    @MainActor func testSentenceFix() throws {
+        let model = heuristic.korean
+        func fix(_ text: String) throws -> String? {
+            let keys = try XCTUnwrap(DubeolsikLayout.keys(for: text), text)
+            let first = Suggestions.korean(word: text, keys: keys, model: model).autocorrect
+                ?? Suggestions.koreanWide(word: text, keys: keys, model: model)
+            let start = CACurrentMediaTime()
+            let out = first ?? KoreanSentenceFix.fix(text, model: model)
+            print(String(format: "=====EVAL SENTENCE %@ → %@ %.1fms", text, out ?? "nil", (CACurrentMediaTime() - start) * 1000))
+            return out
+        }
+        for (typed, right) in [("더비씨진것같디", "더비싸진것같다"), ("왜이렇개안되지", "왜이렇게안되지"), ("나중애다시할게", "나중에다시할게"),
+                               ("이거진짜맛잇다", "이거진짜맛있다"), ("오늘날씨너무좋디", "오늘날씨너무좋다"), ("내일만나자고햇어", "내일만나자고했어"),
+                               ("비씨진", "비싸진"), ("같디", "같다")] {
+            XCTAssertEqual(try fix(typed), right, typed)
+        }
+        for text in ["더비싸진것같다", "민준이랑밥먹었어", "김치볶음밥먹을래", "아이폰키보드가이상해", "오늘뭐먹을래", "진짜웃기다"] {
+            XCTAssertNil(try fix(text), text)
+        }
+    }
+
     /// 후보 줄에서 ちゅっt 를 고르면 chutt 가 아니라 ちゅっ 가 들어간다
     @MainActor func testSokuonAtEnd() {
         func type(_ keys: String) -> (InputSession, FakeClient) {

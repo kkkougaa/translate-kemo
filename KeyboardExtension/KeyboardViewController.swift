@@ -1804,11 +1804,13 @@ final class KeyboardViewController: UIInputViewController {
         let leftover = session.lastTrace?.decision.language == .japanese && word.contains(where: \.isASCII)
         // With the bar's suggestions off, the fix is looked up only here, on Space.
         let current = Self.preferences?.suggestions == false ? wordSuggestions()?.suggestions : suggestions
-        // 자주 쓰는 단어로 못 고친 한국어는 드문 단어·붙여 쓴 말까지, 그다음 두 군데 실수까지
+        // 자주 쓰는 단어로 못 고친 한국어는 드문 단어·붙여 쓴 말, 이어 친 문장, 두 군데 실수 순으로
         // (스페이스에서만 찾아서 치는 동안엔 안 느려진다)
         let twoSlips = Self.preferences?.autocorrect != false && session.lastTrace?.decision.language == .korean
             && current?.autocorrect == nil && personalFix() == nil
             ? Suggestions.koreanWide(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean)
+                ?? KoreanSentenceFix.fix(HangulComposer.compose(keys: session.keys)?.text ?? word,
+                                         before: KoreanContext.lastWord(of: prefix), model: heuristic.korean)
                 ?? Suggestions.koreanTwoSlips(word: HangulComposer.compose(keys: session.keys)?.text ?? word, keys: session.keys, model: heuristic.korean,
                                               before: KoreanContext.lastWord(of: prefix))
             : nil
