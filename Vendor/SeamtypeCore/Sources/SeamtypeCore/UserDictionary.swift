@@ -373,8 +373,21 @@ public final class DictionaryEngine: DecisionEngine, @unchecked Sendable {
         lock.withLock { entry(for: keys, app: app).flatMap { $0.strength == .weak ? $0.language : $0.next } }
     }
 
+    /// translate-kemo: 한 번만 바꿔도 바로 기억하므로, 아는 한국어 단어를 치다 한あA 를 잘못 누르면 일본어 단어도 아닌 읽기로
+    /// 굳었다 (새해 = togo 가 늘 とご, 스페이스에 戸郷). 그런 기억은 이미 저장된 것도 쓰지 않는다. 손으로 더한 단어는 그대로.
+    private func isSlippedSwitch(_ entry: UserDictionary.Entry) -> Bool {
+        entry.source == .learned && isSlippedSwitch(entry.keys, to: entry.language)
+    }
+
+    private func isSlippedSwitch(_ keys: String, to language: Language?) -> Bool {
+        guard language == .japanese, let hangul = HangulComposer.compose(keys: keys), hangul.strayJamo.isEmpty,
+              hangul.syllables.count >= 2,
+              splitter.korean.isKnownWord(hangul.text) || splitter.korean.isVocabularyWord(hangul.text) else { return false }
+        return !JapaneseModel.shared.isKnownWord(RomajiComposer.compose(keys).text)
+    }
+
     private func entry(for keys: String, app: String?) -> UserDictionary.Entry? {
-        let matching = (byKeys[keys] ?? []).filter { $0.applies(to: app) }
+        let matching = (byKeys[keys] ?? []).filter { $0.applies(to: app) && !isSlippedSwitch($0) }
         return matching.first { $0.apps != nil } ?? matching.first
     }
 
@@ -536,7 +549,7 @@ public final class DictionaryEngine: DecisionEngine, @unchecked Sendable {
         let chars = Array(keys)
         let fronts = lock.withLock {
             stride(from: chars.count - 1, through: 2, by: -1).compactMap { length in
-                byKeys[String(chars[..<length])]?.first { $0.wins && $0.apps == nil }
+                byKeys[String(chars[..<length])]?.first { $0.wins && $0.apps == nil && !isSlippedSwitch($0) }
             }
         }
         for word in fronts {
@@ -607,7 +620,7 @@ public final class DictionaryEngine: DecisionEngine, @unchecked Sendable {
     /// nothing (back to the engine's choice with nothing learned, a word added by hand, keys too long).
     @discardableResult
     public func learn(_ keys: String, as language: Language, engineChoice: Language? = nil) -> Learning? {
-        guard learning else { return nil }
+        guard learning, !isSlippedSwitch(keys, to: language) else { return nil }
         let shown = engineChoice ?? decide(keys, context: DecisionContext()).language
         let own = ownDecision(keys, context: DecisionContext()).language
         let day = today()
