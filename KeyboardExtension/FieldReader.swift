@@ -70,7 +70,7 @@ struct FieldReader {
             guard now.isEmpty || piece.hasSuffix(now) || now.hasSuffix(piece.suffix(8)) else { return nil }
             all += piece
         }
-        guard let range = Self.locate(in: all, before: first.before, after: first.after, selected: selected) else { return nil }
+        guard let range = Self.locate(in: all, moved: back, before: first.before, after: first.after, selected: selected) else { return nil }
         let picked = String(all[range])
         // 고른 글이 있었으면 그 끝에, 없었으면 원래 커서 자리에 둔다
         let tail = all[range.upperBound...].utf16.count
@@ -78,36 +78,33 @@ struct FieldReader {
         return picked.isEmpty ? Found(text: all, toEnd: tail) : Found(text: picked, toEnd: 0)
     }
 
-    /// 읽은 글에서 처음의 커서 자리 (빈 범위) 나 고른 글의 범위: 앞 글 `before` 가 끝나는 곳부터 뒤 글 `after` 가 시작하는 곳까지.
-    /// `selected` 는 잘려 왔을 수 있어 앞부분만 견준다
-    nonisolated static func locate(in all: String, before: String, after: String, selected: String) -> Range<String.Index>? {
+    /// 읽은 글에서 처음의 커서 자리 (빈 범위) 나 고른 글의 범위. `moved`: 맨 앞까지 커서를 옮긴 거리 (커서 자리, 고른 글이
+    /// 있었으면 그 한쪽 끝): 같은 말이 되풀이되는 글에서도 자리를 안다. `selected` 는 잘려 왔을 수 있어 앞부분만 견준다
+    nonisolated static func locate(in all: String, moved: Int, before: String, after: String, selected: String) -> Range<String.Index>? {
+        func offset(_ i: String.Index) -> Int { all[..<i].utf16.count }
+        if selected.isEmpty {
+            guard let at = all.utf16.index(all.startIndex, offsetBy: moved, limitedBy: all.endIndex),
+                  all[..<at].hasSuffix(before), all[at...].hasPrefix(after) else { return nil }
+            return at..<at
+        }
         let head = selected.prefix(12)
-        var starts: [String.Index] = []
-        if before.isEmpty { starts = [all.startIndex] } else {
-            var from = all.startIndex
-            while let r = all.range(of: before, options: .literal, range: from..<all.endIndex) {
-                starts.append(r.upperBound)
-                from = all.index(after: r.lowerBound)
-            }
+        var starts: [String.Index] = [], from = all.startIndex
+        while from < all.endIndex, let r = all.range(of: head, options: .literal, range: from..<all.endIndex) {
+            if all[..<r.lowerBound].hasSuffix(before) { starts.append(r.lowerBound) }
+            from = all.index(after: r.lowerBound)
         }
-        // 문단 처음에선 앞 글이 비어 온다: 그때는 고른 글로 찾는다
-        if !head.isEmpty, !starts.contains(where: { all[$0...].hasPrefix(head) }) {
-            guard before.isEmpty, let r = all.range(of: head, options: .literal) else { return nil }
-            starts = [r.lowerBound]
-        }
-        var best: Range<String.Index>?
-        for start in starts where all[start...].hasPrefix(head) {
+        var found: [Range<String.Index>] = []
+        for start in starts {
             guard let least = all.index(start, offsetBy: selected.count, limitedBy: all.endIndex) else { continue }
-            let end: String.Index
+            let rest = all[least...]
             if after.isEmpty {
-                // 뒤 글이 안 온다: 고른 글이 그대로 있으면 거기까지, 잘려 온 것이면 칸 끝까지
-                end = selected.isEmpty ? start : all[start...].hasPrefix(selected) && !all[least...].isEmpty ? least : all.endIndex
-            } else {
-                guard let r = all.range(of: after, options: .literal, range: least..<all.endIndex) else { continue }
-                end = r.lowerBound
+                // 뒤 글은 글 끝이나 문단 끝에서만 비어 온다. 거기가 아니면 고른 글이 잘려 온 것: 글 끝까지로 본다
+                found.append(start..<(rest.isEmpty || rest.first?.isNewline == true ? least : all.endIndex))
+            } else if let r = all.range(of: after, options: .literal, range: least..<all.endIndex) {
+                found.append(start..<r.lowerBound)
             }
-            if best.map({ all.distance(from: start, to: end) < all.distance(from: $0.lowerBound, to: $0.upperBound) }) ?? true { best = start..<end }
         }
-        return best
+        return found.first { offset($0.lowerBound) == moved } ?? found.first { offset($0.upperBound) == moved }
+            ?? found.min { all[$0].count < all[$1].count }
     }
 }

@@ -5,10 +5,10 @@ import UIKit
 /// CI 의 screens 잡이 TEST_RUNNER_SHOTS_DIR 로 폴더를 주고, 그림을 로그에 base64 로 찍는다.
 /// 사이 공간 터치도 여기서 확인한다: 실제 기기에선 투명한 픽셀의 터치가 키보드에 안 온다.
 final class KeyboardShots: XCTestCase {
-    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, clipTools: Bool = false, press: [String] = [], mode: KeyboardViewController.FieldMode? = nil) throws -> KeyboardViewController {
+    private func render(_ name: String, dark: Bool = false, typing: String? = nil, translate: Bool = false, panel: String = "번역", clipTools: Bool = false, press: [String] = [], mode: KeyboardViewController.FieldMode? = nil) throws -> KeyboardViewController {
         let keyboard = KeyboardViewController()
         keyboard.shotsMode = mode
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: translate ? 523 : 255)) // 키보드 높이 그대로 (남는 칸이 있으면 줄 하나가 늘어나 보였다)
+        let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: translate ? 523 : 255)) // 키보드 높이 그대로 (남는 칸이 있으면 줄 하나가 늘어나 보였다)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? UIColor(white: 0.1, alpha: 1) : UIColor(white: 0.82, alpha: 1)
         window.rootViewController = keyboard
@@ -44,7 +44,7 @@ final class KeyboardShots: XCTestCase {
         }
         if translate {
             // 추천 바 왼쪽 번역 버튼 → 키보드 자리에 번역 카드 (테스트엔 전체 접근이 없어 안내가 뜬다)
-            let button = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "번역" }
+            let button = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == panel }
             XCTAssertNotNil(button, "추천 바에 번역 버튼이 있어야 한다")
             button?.sendActions(for: .touchUpInside)
             RunLoop.main.run(until: Date().addingTimeInterval(0.8))
@@ -53,7 +53,7 @@ final class KeyboardShots: XCTestCase {
         if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { window.layer.render(in: $0.cgContext) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ = $0; window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
         }
@@ -65,7 +65,12 @@ final class KeyboardShots: XCTestCase {
         _ = try render("2-dark", dark: true)
         _ = try render("3-typing", typing: "dkssud")
         _ = try render("4-typing-dark", dark: true, typing: "rkatkgkqslek")
+        // 말투 칩은 번역 카드에만
+        let group = UserDefaults(suiteName: TLKeyboardTone.group)
+        group?.set(#"[{"name":"친구 말투","prompt":"반말로"},{"name":"공손하게","prompt":"존댓말로"}]"#, forKey: "tl.kb_tones")
+        defer { group?.removeObject(forKey: "tl.kb_tones") }
         _ = try render("5-translate", typing: "dkssud", translate: true)
+        _ = try render("15-spell", typing: "dkssud", translate: true, panel: "AI 맞춤법")
         _ = try render("6-translate-dark", dark: true, translate: true)
         _ = try render("7-cliptools", clipTools: true)
         _ = try render("8-cliptools-dark", dark: true, clipTools: true)

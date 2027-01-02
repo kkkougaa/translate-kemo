@@ -85,7 +85,8 @@ final class CaretFixTests: XCTestCase {
 
     /// 긴 글·여러 문단·이모지·잘려 오는 선택도 전부 읽는다
     func testReadsEverything() {
-        let long = (1...6).map { "문단 \($0) 입니다 😀 " + String(repeating: "가나다\($0) ", count: 12) }.joined(separator: "\n\n")
+        func sentence(_ n: Int) -> String { (1...12).map { "가나\(n * 100 + $0)" }.joined(separator: " ") }
+        let long = (1...6).map { "문단 \($0) 입니다 😀 " + sentence($0) }.joined(separator: "\n\n")
         for at in [0, 50, long.count] {
             let field = ShyField(long, from: at)
             let found = read(field)
@@ -97,6 +98,10 @@ final class CaretFixTests: XCTestCase {
             XCTAssertEqual(read(field)?.text, String(Array(long)[from..<to]), "고른 글 \(from)~\(to)")
             XCTAssertEqual(field.start, to, "커서는 고른 글 끝에")
         }
+        // 같은 말이 되풀이돼도 커서 자리는 안다
+        let same = String(repeating: "하하 호호\n", count: 20), field = ShyField(same, from: 50)
+        XCTAssertEqual(read(field)?.text, same)
+        XCTAssertEqual(field.start, 50)
         XCTAssertEqual(read(ShyField("짧은 글"))?.text, "짧은 글")
     }
 
@@ -105,7 +110,7 @@ final class CaretFixTests: XCTestCase {
         let field = ShyField("이거 더비씨진것같디 어떡해", from: 6)
         let keyboard = KeyboardViewController()
         keyboard.testProxy = field
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 255))
+        let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 255))
         window.rootViewController = keyboard
         window.makeKeyAndVisible()
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
@@ -119,10 +124,10 @@ final class CaretFixTests: XCTestCase {
         keyboard.selectionDidChange(nil)
         try press("수정")
         XCTAssertEqual(field.full, "이거 더비싸진것같다 어떡해")
-        XCTAssertEqual(field.start, 11)
+        XCTAssertEqual(field.start, 10)
         if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ = $0; window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
             try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/14-caretfix.png"))
         }
         try press("“더비씨진것같디”")
