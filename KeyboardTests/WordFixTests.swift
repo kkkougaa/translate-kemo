@@ -110,7 +110,7 @@ final class WordFixTests: XCTestCase {
         XCTAssertEqual(read(ShyField("짧은 글"))?.text, "짧은 글")
     }
 
-    /// 실제 키보드: 어절 가운데 커서 → 수정 → 바뀌고, 막대의 원래 글을 누르면 되돌아온다
+    /// 실제 키보드: 어절 가운데 커서 → 연필 → 바뀌고, 막대의 원래 글을 누르면 되돌아온다
     func testButton() throws {
         let field = ShyField("이거 더비씨진것같디 어떡해", from: 6)
         let keyboard = KeyboardViewController()
@@ -119,6 +119,13 @@ final class WordFixTests: XCTestCase {
         window.rootViewController = keyboard
         window.makeKeyAndVisible()
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func shot(_ name: String) throws {
+            guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
+            keyboard.view.layoutIfNeeded()
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
+            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
         func press(_ title: String) throws {
             let button = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }
                 .first { $0.configuration?.attributedTitle.map { String($0.characters) } == title }, title)
@@ -127,14 +134,15 @@ final class WordFixTests: XCTestCase {
         }
         wait(0.3)
         keyboard.selectionDidChange(nil)
-        try press("수정")
+        let pencil = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "어절 고치기" })
+        XCTAssertFalse(pencil.isHidden, "커서가 어절에 있으면 연필이 보인다")
+        try shot("16-pencil")
+        pencil.sendActions(for: .touchUpInside)
+        wait(0.8)
+        XCTAssertTrue(pencil.isHidden, "고친 뒤엔 후보에 자리를 내준다")
         XCTAssertEqual(field.full, "이거 더비싸진것같다 어떡해")
         XCTAssertEqual(field.start, 10)
-        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
-            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/14-caretfix.png"))
-        }
+        try shot("14-caretfix")
         try press("“더비씨진것같디”")
         XCTAssertEqual(field.full, "이거 더비씨진것같디 어떡해")
     }

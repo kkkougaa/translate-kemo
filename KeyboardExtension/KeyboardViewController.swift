@@ -282,7 +282,8 @@ final class KeyboardViewController: UIInputViewController {
         // translate-kemo: 추천 바 왼쪽 끝에 번역 버튼
         let translate = makeTranslateButton()
         let ai = makeAIButton()
-        let bar = UIStackView(arrangedSubviews: [translate, candidates, ai])
+        let fix = makeFixButton()
+        let bar = UIStackView(arrangedSubviews: [translate, candidates, fix, ai])
         bar.spacing = 6
         bar.alignment = .center
         // 빈 막대를 오른쪽으로 밀면 붙여넣기·기록 아이콘, 왼쪽으로 밀면 닫기
@@ -297,6 +298,8 @@ final class KeyboardViewController: UIInputViewController {
         NSLayoutConstraint.activate([
             translate.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
             translate.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
+            fix.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
+            fix.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
             ai.widthAnchor.constraint(equalToConstant: 30 * Self.scale),
             ai.heightAnchor.constraint(equalToConstant: 30 * Self.scale),
             candidates.heightAnchor.constraint(equalTo: bar.heightAnchor),
@@ -2209,6 +2212,7 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         showEntries()
+        updateFixButton()
     }
 
     /** The bar's buttons: (text, selected, what a tap does), and what they show now. */
@@ -2533,7 +2537,7 @@ final class KeyboardViewController: UIInputViewController {
         return CaretFix.find(before: textDocumentProxy.documentContextBeforeInput ?? "", after: textDocumentProxy.documentContextAfterInput ?? "")
     }
 
-    /// 커서가 다른 어절로 갔으면 막대의 "수정" 을 켜고 끈다
+    /// 커서가 다른 어절로 갔으면 막대의 연필을 켜고 끈다
     private func caretChanged() {
         guard Self.session != nil, keyStack != nil, session.keys.isEmpty, session.conversion == nil, check == nil else { return }
         // 바꾸는 도중의 알림엔 앱이 아직 덜 따라온 글이 보인다: 그걸로 후보를 지우지 않는다
@@ -2555,9 +2559,14 @@ final class KeyboardViewController: UIInputViewController {
                     caretChoices = (option.text, c.options, CACurrentMediaTime())
                 }
             }
-        } else if let word, caretNote == nil {
-            addCandidate(Self.iconPrefix + "wand.and.stars|수정", selected: false) { [unowned self] in fixCaretWord(word) }
         }
+    }
+
+    /// 연필은 커서가 고칠 만한 어절에 있을 때만 보인다
+    private func updateFixButton() {
+        guard Self.session != nil else { return }
+        fixButton?.isHidden = shownCaretWord == nil || caretChoices != nil || caretNote != nil || translationHost != nil
+            || !session.keys.isEmpty || session.conversion != nil
     }
 
     private func fixCaretWord(_ word: CaretFix.Word) {
@@ -2685,29 +2694,48 @@ final class KeyboardViewController: UIInputViewController {
         contentHeight?.constant = keysHeight
         keyStack?.isHidden = false
         panelOverlay = false
+        updateFixButton()
         view.setNeedsLayout()
     }
 
+    /// 커서가 있는 어절 고치기: AI 버튼 왼쪽의 연필
+    private func makeFixButton() -> UIButton {
+        let button = makeBarIcon("pencil", label: "어절 고치기") { [unowned self] in
+            guard let word = caretWord() else { return }
+            fixCaretWord(word)
+            refreshCandidates()
+        }
+        button.isHidden = true
+        fixButton = button
+        return button
+    }
+    private weak var fixButton: UIButton?
+
     private func makeAIButton() -> UIButton {
+        let button = makeBarIcon("sparkle", label: "AI 맞춤법") { [unowned self] in openSpell() }
+        button.isHidden = Self.preferences?.aiButton == false
+        aiButton = button
+        return button
+    }
+    private weak var aiButton: UIButton?
+
+    private func makeBarIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
         var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
-        config.image = UIImage(systemName: "sparkle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .medium))
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18 * Self.scale, weight: .medium))
         config.baseForegroundColor = Self.iconColor // 짙은 회색 (테마면 글자 색을 조금 옅게)
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { button in
             button.alpha = button.isHighlighted ? 0.5 : 1
             button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.88, y: 0.88) : .identity
         }
-        button.accessibilityLabel = "AI 맞춤법"
+        button.accessibilityLabel = label
         button.addAction(UIAction { [unowned self] _ in
             feedback("번역")
-            openSpell()
+            action()
         }, for: .touchUpInside)
-        button.isHidden = Self.preferences?.aiButton == false
-        aiButton = button
         return button
     }
-    private weak var aiButton: UIButton?
 
     private func replaceTranslated(_ text: String, _ target: PanelTarget) {
         closeTranslation()

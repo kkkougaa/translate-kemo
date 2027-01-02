@@ -1,7 +1,7 @@
 import Foundation
 import SeamtypeCore
 
-/// translate-kemo: 커서가 있는 어절 하나 고치기 (추천 막대의 "수정"). 스페이스에서 저절로 고칠 때와 달리 사람이 틀렸다고
+/// translate-kemo: 커서가 있는 어절 하나 고치기 (AI 버튼 왼쪽의 연필). 스페이스에서 저절로 고칠 때와 달리 사람이 틀렸다고
 /// 짚어 준 것이라 과감하게 고치고, 앞말과 뒷말을 함께 본다. 키보드 안에서만 한다.
 @MainActor
 enum CaretFix {
