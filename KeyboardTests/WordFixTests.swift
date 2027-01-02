@@ -48,7 +48,7 @@ private final class ShyField: NSObject, UITextDocumentProxy {
 }
 
 @MainActor
-final class CaretFixTests: XCTestCase {
+final class WordFixTests: XCTestCase {
     override class func setUp() {
         super.setUp()
         ChatSendTests.useJapaneseDictionary()
