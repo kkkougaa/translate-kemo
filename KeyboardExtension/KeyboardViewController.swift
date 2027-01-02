@@ -10,6 +10,10 @@ final class KeyboardViewController: UIInputViewController {
     private lazy var client = ProxyClient(proxy: textDocumentProxy)
     /// 테스트용: 앱의 입력칸 흉내
     var testProxy: UITextDocumentProxy?
+    /// 테스트가 실패했을 때 까닭을 보려고: 치던 단어와 막대의 상태
+    var testState: String {
+        "keys=\(session.keys) marked=\(client.marked) forced=\(String(describing: session.lastTrace?.decision.language)) typing=\(session.typingCandidates.count) converter=\(converter != nil) dictionary=\(Self.converter != nil) check=\(check != nil) pending=\(pendingCandidates != nil) sensitive=\(sensitive) entries=\(entries.map(\.text).prefix(8))"
+    }
     override var textDocumentProxy: UITextDocumentProxy { testProxy ?? super.textDocumentProxy }
     /// The engine is shared by every controller: iOS keeps old keyboard controllers alive (each
     /// coming up of the keyboard made a new one, +1-2 MB each on device), so a controller holds

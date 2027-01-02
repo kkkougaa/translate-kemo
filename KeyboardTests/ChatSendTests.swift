@@ -118,7 +118,7 @@ final class ChatSendTests: XCTestCase {
         let titles = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.map { b in
             (b, b.configuration?.attributedTitle.map { String($0.characters) } ?? b.configuration?.title ?? b.currentTitle ?? "")
         }
-        let button = try XCTUnwrap(titles.first { $0.1 == "ありがとうございます" }?.0, "추천: \(titles.map(\.1).filter { $0.count > 1 })")
+        let button = try XCTUnwrap(titles.first { $0.1 == "ありがとうございます" }?.0, "추천: \(titles.map(\.1).filter { $0.count > 1 }) \(keyboard.testState)")
         button.sendActions(for: .touchDown)
         button.sendActions(for: .touchUpInside)
         wait(0.3)
