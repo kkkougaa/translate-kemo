@@ -161,7 +161,7 @@ final class KeyboardViewController: UIInputViewController {
     private static var topPad: CGFloat { if #available(iOS 26, *) { return 8 * scale }; return 0 }
     private static let topRadius: CGFloat = 26
     /// 위가 둥근 바탕판 (뷰 자체는 터치를 받을 만큼만 칠한다)
-    private var plate: UIView?
+    private var plate: TopRoundPlate?
     private func setBackground(_ color: UIColor?) {
         let touchable = UIColor(white: 0, alpha: 0.002)
         guard #available(iOS 26, *), let color else {
@@ -171,13 +171,11 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         view.backgroundColor = touchable
-        let plate = self.plate ?? UIView(frame: view.bounds)
-        plate.backgroundColor = color
+        let plate = self.plate ?? TopRoundPlate(frame: view.bounds)
+        plate.color = color
         plate.isUserInteractionEnabled = false
         plate.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        plate.layer.cornerRadius = Self.topRadius * Self.scale
-        plate.layer.cornerCurve = .continuous
-        plate.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        plate.radius = Self.topRadius * Self.scale
         plate.frame = view.bounds
         view.insertSubview(plate, at: 0)
         self.plate = plate
@@ -2737,6 +2735,27 @@ final class KeyboardViewController: UIInputViewController {
         caretNote = "복사해 뒀어요. 붙여 넣어 주세요"
     }
 
+}
+
+/// 위 두 모서리만 둥근 바탕판
+private final class TopRoundPlate: UIView {
+    var color = UIColor.clear { didSet { setNeedsLayout() } }
+    var radius: CGFloat = 0 { didSet { setNeedsLayout() } }
+    override class var layerClass: AnyClass { CAShapeLayer.self }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let shape = layer as? CAShapeLayer else { return }
+        shape.path = UIBezierPath(roundedRect: bounds, byRoundingCorners: [.topLeft, .topRight],
+                                  cornerRadii: CGSize(width: radius, height: radius)).cgPath
+        shape.fillColor = color.resolvedColor(with: traitCollection).cgColor
+    }
+
+    /// 어두운 모드로 바뀌면 색도 다시
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        setNeedsLayout()
+    }
 }
 
 /// The keys with no dead space: a touch in a gap between keys goes to the nearest key, as on

@@ -132,7 +132,7 @@ final class CaretFixTests: XCTestCase {
         XCTAssertEqual(field.start, 10)
         if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ = $0; window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
             try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/14-caretfix.png"))
         }
         try press("“더비씨진것같디”")
