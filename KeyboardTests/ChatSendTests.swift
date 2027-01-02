@@ -46,6 +46,11 @@ final class ChatSendTests: XCTestCase {
     /// 앱처럼 일본어 사전도 쓴다 (테스트 번들엔 없어서, 빌드가 받아 둔 것을 가리킨다)
     override class func setUp() {
         super.setUp()
+        useJapaneseDictionary()
+    }
+
+    /// 변환기는 처음 뜬 키보드가 한 번만 만든다: 키보드를 띄우는 테스트는 모두 먼저 불러야 한다
+    nonisolated static func useJapaneseDictionary() {
         Resources.directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("build/SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage")
     }

@@ -49,6 +49,11 @@ private final class ShyField: NSObject, UITextDocumentProxy {
 
 @MainActor
 final class CaretFixTests: XCTestCase {
+    override class func setUp() {
+        super.setUp()
+        ChatSendTests.useJapaneseDictionary()
+    }
+
     private lazy var heuristic = KeyboardViewController.makeHeuristic(preferences: LanguagePreferences(order: [.korean, .english, .japanese]))
 
     private func fix(_ before: String, _ after: String) -> (String?, [String]) {
