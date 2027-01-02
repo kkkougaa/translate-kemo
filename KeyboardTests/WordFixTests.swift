@@ -157,5 +157,17 @@ final class WordFixTests: XCTestCase {
         try shot("14-caretfix")
         try press("“더비씨진것같디”")
         XCTAssertEqual(field.full, "이거 더비씨진것같디 어떡해")
+        // 더 고치고 싶으면 "AI로": 처음 친 글과 앞뒤 글을 보내고, 답으로 그 어절만 바꾼다
+        var asked: (marked: String, rejected: String?)?
+        keyboard.testAI = { asked = ($0, $1); return "더비싸진거같아" }
+        try press("더비싸진것같다")
+        XCTAssertEqual(field.full, "이거 더비싸진것같다 어떡해")
+        try press("AI로")
+        XCTAssertEqual(asked?.marked, "이거 ⟦더비씨진것같디⟧ 어떡해")
+        XCTAssertEqual(asked?.rejected, "더비싸진것같다")
+        XCTAssertEqual(field.full, "이거 더비싸진거같아 어떡해")
+        try shot("17-ai")
+        try press("“더비씨진것같디”")
+        XCTAssertEqual(field.full, "이거 더비씨진것같디 어떡해", "AI 로 고친 뒤에도 원래 글로")
     }
 }

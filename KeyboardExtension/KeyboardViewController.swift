@@ -1406,6 +1406,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         offer = nil
         (caretChoices, caretNote, caretGuesses) = (nil, nil, nil)
+        endCaretAI()
         let earlier = review
         let key: InputSession.Key
         switch title {
@@ -2532,6 +2533,53 @@ final class KeyboardViewController: UIInputViewController {
     /// 틀린 것 같긴 한데 자신이 없을 때: 안 바꾸고 고를 후보만 띄운다
     private var caretGuesses: (word: CaretFix.Word, texts: [String])?
     private var shownCaretWord: CaretFix.Word?
+    /// 연필을 누른 어절을 AI 에게 더 맡길 수 있다: 처음 친 글과, 지금 그 자리에 있는 글
+    private var caretAI: (original: String, word: CaretFix.Word)?
+    private var caretAITask: Task<Void, Never>?
+    /// 테스트용: AI 대신 답하는 것
+    var testAI: ((_ marked: String, _ rejected: String?) async throws -> String)?
+
+    private func endCaretAI() {
+        caretAITask?.cancel()
+        (caretAI, caretAITask) = (nil, nil)
+    }
+
+    /// 막대의 "AI로": 그 어절만 앞뒤 글과 함께 물어보고 바꿔 넣는다
+    private func askCaretAI() {
+        guard let (original, word) = caretAI, caretAITask == nil else { return }
+        guard hasFullAccess || testAI != nil else {
+            caretNote = "AI 는 '전체 접근 허용'을 켜야 해요"
+            return
+        }
+        let proxy = textDocumentProxy
+        let marked = String((proxy.documentContextBeforeInput ?? "").dropLast(word.left.count).suffix(300)) + "⟦" + original + "⟧"
+            + String((proxy.documentContextAfterInput ?? "").dropFirst(word.right.count).prefix(300))
+        let rejected = word.whole == original ? nil : word.whole
+        caretNote = nil
+        caretAITask = Task { @MainActor [weak self] in
+            var answer: String?, problem = "AI 가 답을 못 했어요"
+            do {
+                if let test = self?.testAI { answer = try await test(marked, rejected) }
+                else { answer = try await TLSpellModel.fixWord(marked: marked, rejected: rejected) }
+            } catch is TLSpellModel.NoKey {
+                problem = "앱에서 API 키를 넣어 주세요"
+            } catch {}
+            guard let self, !Task.isCancelled, caretAI?.word == word else { return } // 그새 글을 치거나 커서를 옮겼다
+            caretAITask = nil
+            if let text = answer, !text.isEmpty, text.count <= original.count * 2 + 10, !text.contains(where: \.isNewline) {
+                if text == word.whole {
+                    caretNote = "AI 도 이게 맞대요"
+                } else {
+                    caretGuesses = nil
+                    replaceCaretWord(word, with: text, others: rejected.map { [$0] } ?? [], original: original)
+                    return
+                }
+            } else {
+                caretNote = problem
+            }
+            refreshCandidates()
+        }
+    }
 
     private func caretWord() -> CaretFix.Word? {
         guard Self.session != nil, session.keys.isEmpty, client.marked.isEmpty, client.sink == nil, !sensitive, !typesRaw,
@@ -2543,19 +2591,30 @@ final class KeyboardViewController: UIInputViewController {
     private func caretChanged() {
         guard Self.session != nil, keyStack != nil, session.keys.isEmpty, session.conversion == nil, check == nil else { return }
         // 바꾸는 도중의 알림엔 앱이 아직 덜 따라온 글이 보인다: 그걸로 후보를 지우지 않는다
-        if let c = caretChoices, CACurrentMediaTime() - c.at > 0.6, textDocumentProxy.documentContextBeforeInput?.hasSuffix(c.current) != true { caretChoices = nil }
+        if let c = caretChoices, CACurrentMediaTime() - c.at > 0.6, textDocumentProxy.documentContextBeforeInput?.hasSuffix(c.current) != true { caretChoices = nil; endCaretAI() }
         let word = caretWord()
         guard word != shownCaretWord else { return }
         (caretNote, caretGuesses) = (nil, nil)
+        if caretChoices == nil { endCaretAI() }
         refreshCandidates()
     }
 
     private func addCaretFix() {
         let word = caretWord()
         shownCaretWord = word
+        if caretAITask != nil { // 묻는 중: 답이 오면 바뀐다
+            addCandidate("AI 가 고치는 중…", selected: false) {}
+            return
+        }
         if let caretNote { addCandidate(caretNote, selected: false) {} }
+        // 원래 글 바로 다음에: 막대 밖으로 밀리지 않게
+        let addAI = { [unowned self] in
+            if caretAI != nil { addCandidate(Self.iconPrefix + "sparkle|AI로", selected: false) { [unowned self] in askCaretAI() } }
+        }
+        if caretGuesses == nil, caretChoices == nil { addAI() }
         if let (guessed, texts) = caretGuesses, guessed == word {
-            addCandidate("“\(guessed.whole)”", selected: false) { [unowned self] in caretGuesses = nil }
+            addCandidate("“\(guessed.whole)”", selected: false) { [unowned self] in caretGuesses = nil; endCaretAI() }
+            addAI()
             for text in texts {
                 addCandidate(text, selected: false) { [unowned self] in
                     caretGuesses = nil
@@ -2564,25 +2623,30 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         if let c = caretChoices {
-            for option in c.options where option.text != c.current {
+            for (index, option) in c.options.filter({ $0.text != c.current }).enumerated() {
+                if index == 1 { addAI() }
                 addCandidate(option.label, selected: false) { [unowned self] in
-                    guard swap(c.current, with: option.text) else { caretChoices = nil; return }
+                    guard swap(c.current, with: option.text) else { caretChoices = nil; endCaretAI(); return }
+                    caretNote = nil
                     caretChoices = (option.text, c.options, CACurrentMediaTime())
+                    if let original = caretAI?.original { caretAI = (original, CaretFix.Word(placed: option.text)) }
                 }
             }
+            if c.options.filter({ $0.text != c.current }).count < 2 { addAI() }
         }
     }
 
     /// 연필은 커서가 고칠 만한 어절에 있을 때만 보인다
     private func updateFixButton() {
         guard Self.session != nil else { return }
-        fixButton?.isHidden = shownCaretWord == nil || caretChoices != nil || caretNote != nil || caretGuesses != nil || translationHost != nil
+        fixButton?.isHidden = shownCaretWord == nil || caretChoices != nil || caretNote != nil || caretGuesses != nil || caretAI != nil || translationHost != nil
             || !session.keys.isEmpty || session.conversion != nil
     }
 
     private func fixCaretWord(_ word: CaretFix.Word) {
         let (best, others) = CaretFix.fixes(for: word, korean: heuristic.korean, english: heuristic.english)
         guard let best else {
+            caretAI = (word.whole, word)
             if others.isEmpty { caretNote = "고칠 게 없어요" } else { caretGuesses = (word, others.map { word.head + $0 + word.tail }) }
             return
         }
@@ -2591,7 +2655,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 커서를 어절 끝으로 옮겨 통째로 바꾼다. 앱이 커서를 제대로 안 옮겼으면 손대지 않는다
-    private func replaceCaretWord(_ word: CaretFix.Word, with text: String, others: [String]) {
+    private func replaceCaretWord(_ word: CaretFix.Word, with text: String, others: [String], original: String? = nil) {
         guard !text.isEmpty else { return }
         whileMoving { [weak self] in
             guard let self else { return }
@@ -2606,7 +2670,11 @@ final class KeyboardViewController: UIInputViewController {
             forgetTouches()
             lastInput = nil
             (offer, lastFix, review, lastTyped) = (nil, nil, nil, nil)
-            caretChoices = (text, [(text, text), ("“\(word.whole)”", word.whole)] + others.map { ($0, $0) }, CACurrentMediaTime())
+            let first = original ?? word.whole
+            caretNote = nil
+            caretChoices = (text, [(text, text)] + (first == text ? [] : [("“\(first)”", first)]) + others.filter { $0 != text && $0 != first }.map { ($0, $0) },
+                            CACurrentMediaTime())
+            caretAI = (first, CaretFix.Word(placed: text))
         }
     }
 

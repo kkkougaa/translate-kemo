@@ -64,3 +64,10 @@ enum CaretFix {
         return (best, Array(list.filter { $0 != best }.prefix(3)))
     }
 }
+
+extension CaretFix.Word {
+    /// 방금 넣은 글: 커서는 그 끝에 있다
+    init(placed text: String) {
+        self.init(left: text, right: "", head: "", core: text, tail: "", before: "", after: nil)
+    }
+}

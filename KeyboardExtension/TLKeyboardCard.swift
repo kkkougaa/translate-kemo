@@ -119,13 +119,7 @@ final class TLSpellModel: ObservableObject {
         guard apple || settings.hasKey else { needKey = true; return }
         needKey = false
         busy = true; done = false; result = ""; error = ""
-        let prompt = (wordOnly ? """
-        너는 오타 교정기다. 아래 [글]에서 ⟦ ⟧ 로 표시한 어절 하나의 오타와 맞춤법만 앞뒤 맥락에 맞게 고쳐라.
-        - 말투, 신조어·줄임말·초성체, 언어는 그대로 둔다. 고칠 게 없으면 그 어절을 그대로 돌려준다.
-        - 나머지 글, ⟦ ⟧, 설명, 따옴표 없이 고친 어절만 출력한다.
-        [글]
-        \(context)
-        """ : """
+        let prompt = (wordOnly ? Self.wordPrompt(context) : """
         너는 맞춤법 교정기다. 아래 [글]의 맞춤법, 띄어쓰기, 오타, 문장부호만 고쳐라.
         - 말투(반말·존댓말), 신조어·줄임말·초성체(ㅋㅋ, ㄱㅊ 등), 이모지, 줄바꿈, 언어는 그대로 둔다.
         - 뜻을 바꾸거나 문장을 새로 쓰지 않는다. 고칠 게 없으면 그대로 돌려준다.
@@ -137,36 +131,10 @@ final class TLSpellModel: ObservableObject {
         [추가 요청] \(request)
         위 요청은 맞춤법 규칙보다 우선한다. 요청대로 [글]을 고쳐 쓰되, 고친 글만 출력한다.
         """)
-        var gen: [String: Any] = ["temperature": 0.1, "maxOutputTokens": 8192]
-        if !settings.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(settings.effectiveModel) }
-        let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
-        let model = settings.effectiveModel, key = settings.apiKey.trimmed
-        let hasKey = settings.hasKey, temperature = 0.1
-        engineName = apple ? "애플" : "제미나이"
-        task = Task { [weak self] in
+        task = Task { [weak self, settings = self.settings] in
             do {
-                var full = ""
-                if apple {
-                    do {
-                        full = try await TLSpellEngine.appleStream(prompt, temperature: temperature) { partial in
-                            self?.result = partial.trimmedStart
-                        }
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        // 애플 AI 가 안 되면 (모델 준비 중, 키보드에서 막힘 등) 제미나이로
-                        guard hasKey else { throw error }
-                        self?.engineName = "제미나이"
-                        self?.result = ""
-                    }
-                }
-                if full.isEmpty {
-                    full = try await Gemini.withRetry {
-                        try await Gemini.streamOnce(model: model, key: key, body: body, timeout: 25) { partial in
-                            self?.result = partial.trimmedStart
-                        }
-                    }
-                }
+                let full = try await Self.ask(prompt, settings: settings, engine: { self?.engineName = $0; self?.result = "" },
+                                              partial: { self?.result = $0.trimmedStart })
                 guard let self, !Task.isCancelled else { return }
                 // 원문 끝의 줄바꿈·공백은 그대로 살린다
                 let tail = String(text.reversed().prefix { $0.isWhitespace }.reversed())
@@ -182,6 +150,52 @@ final class TLSpellModel: ObservableObject {
                 if error.localizedDescription.contains("API 키") { self.needKey = true }
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
+        }
+    }
+
+    private static func wordPrompt(_ marked: String) -> String {
+        """
+        너는 오타 교정기다. 아래 [글]에서 ⟦ ⟧ 로 표시한 어절 하나의 오타와 맞춤법만 앞뒤 맥락에 맞게 고쳐라.
+        - 휴대폰 두벌식 자판에서 옆 키를 누르거나, 키를 빠뜨리거나, 두 번 누른 오타가 많다.
+        - 말투, 신조어·줄임말·초성체, 언어는 그대로 둔다. 고칠 게 없으면 그 어절을 그대로 돌려준다.
+        - 나머지 글, ⟦ ⟧, 설명, 따옴표 없이 고친 어절만 출력한다.
+        [글]
+        \(marked)
+        """
+    }
+
+    /// 어절 하나만 AI 로 (연필 다음의 "AI로"). `rejected`: 키보드가 먼저 고쳤는데 사용자가 더 고쳐 달라고 한 글
+    static func fixWord(marked: String, rejected: String?) async throws -> String {
+        var prompt = wordPrompt(marked)
+        if let rejected { prompt += "\n\n[참고] 키보드가 먼저 \"\(rejected)\" 로 고쳤지만 사용자가 다시 봐 달라고 했다. 문맥에 더 맞는 말이 있으면 그것을 출력한다." }
+        let out = try await ask(prompt, settings: TLActionStore.load(), engine: { _ in }, partial: { _ in })
+        return out.replacingOccurrences(of: "⟦", with: "").replacingOccurrences(of: "⟧", with: "").trimmed
+    }
+
+    struct NoKey: LocalizedError { var errorDescription: String? { "API 키가 필요해요" } }
+
+    /// 애플 AI 로 묻고, 안 되면 (모델 준비 중, 키보드에서 막힘 등) 제미나이로
+    private static func ask(_ prompt: String, settings: TLActionSettings, engine: (String) -> Void,
+                            partial: @escaping @MainActor (String) -> Void) async throws -> String {
+        if TLSpellEngine.useApple && TLSpellEngine.appleReady {
+            engine("애플")
+            do {
+                let full = try await TLSpellEngine.appleStream(prompt, temperature: 0.1, partial: { partial($0) })
+                if !full.isEmpty { return full }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                guard settings.hasKey else { throw error }
+            }
+        }
+        guard settings.hasKey else { throw NoKey() }
+        engine("제미나이")
+        var gen: [String: Any] = ["temperature": 0.1, "maxOutputTokens": 8192]
+        if !settings.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(settings.effectiveModel) }
+        let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
+        let model = settings.effectiveModel, key = settings.apiKey.trimmed
+        return try await Gemini.withRetry {
+            try await Gemini.streamOnce(model: model, key: key, body: body, timeout: 25) { partial($0) }
         }
     }
 
