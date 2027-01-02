@@ -149,6 +149,21 @@ final class WordFixTests: XCTestCase {
         let pencil = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "어절 고치기" })
         XCTAssertFalse(pencil.isHidden, "커서가 어절에 있으면 연필이 보인다")
         try shot("16-pencil")
+        // 번역 버튼은 캐릭터 사진, 막대 위는 늘리지 않는다
+        let face = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "번역" })
+        XCTAssertLessThan(face.convert(face.bounds, to: keyboard.view).minY, 3, "막대 위에 빈 높이가 없다")
+        let logo = face.configuration?.image?.pngData()
+        KeyboardViewController.testAvatar = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).image { c in
+            UIColor.systemPink.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+        }
+        defer { KeyboardViewController.testAvatar = nil }
+        keyboard.viewWillAppear(false)
+        wait(0.3)
+        XCTAssertNotNil(logo)
+        XCTAssertNotEqual(face.configuration?.image?.pngData(), logo, "캐릭터 사진으로 바뀐다")
+        try shot("18-avatar")
+        keyboard.selectionDidChange(nil)
         pencil.sendActions(for: .touchUpInside)
         wait(0.8)
         XCTAssertTrue(pencil.isHidden, "고친 뒤엔 후보에 자리를 내준다")

@@ -114,6 +114,9 @@ final class ChatSendTests: XCTestCase {
         wait(0.3)
         for c in "arigatougoza" { keyboard.tap(String(c)); wait(0.05) }
         wait(1)
+        // 사전을 처음 읽느라 기계가 멈추면 마지막 글자가 아직 확인 중이다 (30초까지 기다린다)
+        let typed = Date()
+        while field.real != "ありがとうござ" || keyboard.isChecking, Date().timeIntervalSince(typed) < 30 { wait(0.2) }
         XCTAssertEqual(field.real, "ありがとうござ")
         // 막대는 친 뒤 잠깐 쉬면 만들어진다. CI 기계가 느리면 1초로 모자라서 뜰 때까지 (30초까지) 기다린다
         let start = Date()

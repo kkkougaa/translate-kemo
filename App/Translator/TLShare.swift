@@ -23,6 +23,7 @@ enum TLShare {
     @MainActor static func writeAvatar() {
         guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
             .appendingPathComponent("tl-avatar.png") else { return }
+        TLAvatar.shared.refresh() // 앱을 막 켜서 아직 안 읽었으면 먼저 읽는다 (없는 줄 알고 키보드 사진을 지웠다)
         guard let im = TLAvatar.shared.image else { try? FileManager.default.removeItem(at: url); return }
         let side: CGFloat = 96
         let fmt = UIGraphicsImageRendererFormat()

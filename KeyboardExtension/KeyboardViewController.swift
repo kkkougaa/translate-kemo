@@ -161,8 +161,8 @@ final class KeyboardViewController: UIInputViewController {
     /// 그 전 iOS 는 맨 아랫줄이 11/3pt 잘려 바닥에 붙었다. 막대는 32pt (번역 버튼 30pt 그대로) 로 얇게.
     private static var clipped: CGFloat { if #available(iOS 26, *) { return 0 }; return 11 / 3 }
     private static var systemBottom: CGFloat { if #available(iOS 26, *) { return 6.5 }; return 0 }
-    /// 아이폰 기본 키보드처럼 위 모서리를 둥글게 (iOS 26): 막대 위를 조금 늘려 번역·AI 버튼이 둥근 모서리에 안 걸리게
-    private static var topPad: CGFloat { if #available(iOS 26, *) { return 8 * scale }; return 0 }
+    /// 아이폰 기본 키보드처럼 위 모서리를 둥글게 (iOS 26). 막대 위는 늘리지 않는다: iOS 가 비워 두는
+    /// 높이(17pt 쯤, 공식 키보드에서 넘어오면 달라진다)에 더해져 길어 보였고, 둥근 버튼(반지름 15)은 늘리지 않아도 이 모서리 안에 들어간다
     private static let topRadius: CGFloat = 26
     /// 위가 둥근 바탕판 (뷰 자체는 터치를 받을 만큼만 칠한다)
     private var plate: TopRoundPlate?
@@ -406,7 +406,7 @@ final class KeyboardViewController: UIInputViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
-        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? Self.topPad : panelHeight)
+        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? 0 : panelHeight)
         self.stackTop = stackTop
         NSLayoutConstraint.activate(keyConstraints + [
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -425,10 +425,10 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = Self.topPad + (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
+        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
         contentHeight?.isActive = false
         keysHeight = total
-        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight - Self.topPad))
+        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
         height.priority = UILayoutPriority(999)
         height.isActive = true
         contentHeight = height
@@ -689,6 +689,8 @@ final class KeyboardViewController: UIInputViewController {
         if let p = Self.preferences {
             switchKey?.configuration?.attributedTitle = Self.functionTitle(p.switchLabel)
             translateButton?.isHidden = !p.translateButton
+            // 앱에서 캐릭터 사진을 바꿨을 수 있다
+            if let icon = Self.translateIcon() { translateButton?.configuration?.image = icon }
             aiButton?.isHidden = !p.aiButton
         }
         updateSymbolKeys()
@@ -2379,19 +2381,25 @@ final class KeyboardViewController: UIInputViewController {
         : UIColor(red: 0x0E / 255, green: 0x8A / 255, blue: 0x6F / 255, alpha: 1) }
 
     /// 추천 바 왼쪽 끝의 번역 버튼 — 앱 아이콘(logo). 그림자를 깔고 누르면 살짝 눌려 들어가서 누를 수 있는 게 보인다
+    /// 테스트용: 앱 그룹 대신 쓸 캐릭터 사진
+    static var testAvatar: UIImage?
+
+    /// 번역 버튼 그림: 앱 설정의 캐릭터 사진을 동그랗게, 없으면 앱 아이콘
+    private static func translateIcon() -> UIImage? {
+        let avatar = testAvatar ?? TLKeyboardTone.avatar()
+        guard let image = avatar ?? UIImage(named: "logo", in: Bundle(for: KeyboardViewController.self), with: nil) else { return nil }
+        let side = 30 * scale, rect = CGRect(x: 0, y: 0, width: side, height: side)
+        return UIGraphicsImageRenderer(size: rect.size).image { _ in
+            (avatar == nil ? UIBezierPath(roundedRect: rect, cornerRadius: side * 0.24) : UIBezierPath(ovalIn: rect)).addClip()
+            image.draw(in: rect)
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
     private func makeTranslateButton() -> UIButton {
-        let side = 30 * Self.scale
         var config = UIButton.Configuration.plain()
         config.contentInsets = .zero
-        if let logo = UIImage(named: "logo", in: Bundle(for: KeyboardViewController.self), with: nil) {
-            let size = CGSize(width: side, height: side)
-            config.image = UIGraphicsImageRenderer(size: size).image { _ in
-                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: side * 0.24).addClip()
-                logo.draw(in: CGRect(origin: .zero, size: size))
-            }.withRenderingMode(.alwaysOriginal)
-        } else {
-            config.title = "번역"
-        }
+        config.image = Self.translateIcon()
+        if config.image == nil { config.title = "번역" }
         let button = UIButton(configuration: config)
         button.configurationUpdateHandler = { button in
             button.alpha = button.isHighlighted ? 0.6 : 1
@@ -2747,7 +2755,7 @@ final class KeyboardViewController: UIInputViewController {
         if above {
             // 1) 키보드를 위로 늘려 키 위에 붙인다 (키는 그대로 보이고 요청 칸에 칠 수 있다)
             stackTop?.constant = panelHeight
-            contentHeight?.constant = keysHeight - Self.topPad + panelHeight
+            contentHeight?.constant = keysHeight + panelHeight
         } else {
             // 2) 키 위에 덮어 띄운다 (예전 방식)
             panel.backgroundColor = UIColor(white: 0, alpha: 0.002) // 패널 밖 터치가 키로 안 새게
@@ -2772,7 +2780,7 @@ final class KeyboardViewController: UIInputViewController {
         host.view.removeFromSuperview()
         host.removeFromParent()
         translationHost = nil
-        stackTop?.constant = Self.topPad
+        stackTop?.constant = 0
         contentHeight?.constant = keysHeight
         keyStack?.isHidden = false
         panelOverlay = false

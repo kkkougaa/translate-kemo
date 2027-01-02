@@ -27,7 +27,9 @@ final class TLAvatar: ObservableObject {
         if let data = Self.dataFromURL(s.customIcon), let im = UIImage(data: data) { image = im; TLShare.publish(); return }
         let x = s.charX.trimmed
         guard !x.isEmpty, let url = URL(string: "https://unavatar.io/twitter/" + (x.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? x)) else {
-            image = nil; return
+            image = nil
+            TLShare.publish() // 사진을 지웠으면 키보드에서도
+            return
         }
         // 지난번 받은 것을 먼저 보여 주고 새로 받는다
         let cacheKey = "tl.avatar_for"
