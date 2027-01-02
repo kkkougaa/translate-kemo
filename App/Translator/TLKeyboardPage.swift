@@ -338,7 +338,7 @@ struct TLKeyboardShapePage: View {
     }
 
     private static let names = ["kbHeight": "키 높이", "kbBottom": "아래 여백", "kbGap": "키 간격", "kbRowGap": "줄 간격",
-                                "kbRadius": "모서리", "kbSideKeys": "Shift·삭제 키 폭", "kbFontScale": "글자 크기", "kbBarGap": "막대 아래 간격"]
+                                "kbRadius": "모서리", "kbSideKeys": "Shift·삭제 키 폭", "kbFontScale": "글자 크기", "kbBarGap": "막대 아래 간격", "kbTopPad": "위 여유"]
     private static let ratio: Set = ["kbHeight", "kbSideKeys", "kbFontScale"]
 }
 

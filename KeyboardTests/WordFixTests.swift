@@ -83,6 +83,29 @@ final class WordFixTests: XCTestCase {
         XCTAssertEqual(word?.core, "머해"); XCTAssertEqual(word?.head, "\""); XCTAssertEqual(word?.tail, "\"")
     }
 
+    /// 설정의 "위 여유" 를 바꾸면 키보드 높이와 막대 자리가 그만큼 바뀐다
+    func testTopPad() throws {
+        let defaults = try XCTUnwrap(LanguagePreferences.defaults)
+        defer { defaults.removeObject(forKey: "kbTopPad") }
+        func look(_ pad: Double?) throws -> (top: CGFloat, height: CGFloat) {
+            if let pad { defaults.set(pad, forKey: "kbTopPad") } else { defaults.removeObject(forKey: "kbTopPad") }
+            let keyboard = KeyboardViewController()
+            keyboard.testProxy = ShyField("")
+            let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 246))
+            window.rootViewController = keyboard
+            window.makeKeyAndVisible()
+            keyboard.view.layoutIfNeeded()
+            let face = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "번역" })
+            let height = try XCTUnwrap(keyboard.view.constraints.first { $0.firstItem === keyboard.view && $0.firstAttribute == .height && $0.secondItem == nil && $0.priority.rawValue == 999 })
+            return (face.convert(face.bounds, to: keyboard.view).minY, height.constant)
+        }
+        let none = try look(0), usual = try look(nil), most = try look(8)
+        XCTAssertEqual(usual.top - none.top, 5, accuracy: 0.6)
+        XCTAssertEqual(most.top - none.top, 8, accuracy: 0.6)
+        XCTAssertEqual(usual.height - none.height, 5, accuracy: 0.1)
+        XCTAssertEqual(most.height - none.height, 8, accuracy: 0.1)
+    }
+
     /// 피부색 입히기와, 목록의 이모지를 기계가 다 그릴 수 있는지
     func testEmojiList() {
         XCTAssertEqual(Emoji(text: "👍", tones: true).toned(3), "👍🏽")

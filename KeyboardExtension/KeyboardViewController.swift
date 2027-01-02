@@ -162,9 +162,8 @@ final class KeyboardViewController: UIInputViewController {
     /// 그 전 iOS 는 맨 아랫줄이 11/3pt 잘려 바닥에 붙었다. 막대는 32pt (번역 버튼 30pt 그대로) 로 얇게.
     private static var clipped: CGFloat { if #available(iOS 26, *) { return 0 }; return 11 / 3 }
     private static var systemBottom: CGFloat { if #available(iOS 26, *) { return 6.5 }; return 0 }
-    /// 아이폰 기본 키보드처럼 위 모서리를 둥글게 (iOS 26). 막대 위 여유는 조금만: 8pt 는 iOS 가 비워 두는 높이
-    /// (17pt 쯤, 공식 키보드에서 넘어오면 달라진다)와 겹쳐 길어 보였고, 0 은 너무 붙어 보였다
-    private static var topPad: CGFloat { if #available(iOS 26, *) { return 5 * scale }; return 0 }
+    /// 아이폰 기본 키보드처럼 위 모서리를 둥글게 (iOS 26). 막대 위는 설정의 "위 여유" 만큼 (KeyShape.topPad)
+    private var topPad: CGFloat { if #available(iOS 26, *) { return shape.topPad * Self.scale }; return 0 }
     private static let topRadius: CGFloat = 26
     /// 위가 둥근 바탕판 (뷰 자체는 터치를 받을 만큼만 칠한다)
     private var plate: TopRoundPlate?
@@ -408,7 +407,7 @@ final class KeyboardViewController: UIInputViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
-        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? Self.topPad : panelHeight)
+        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? topPad : panelHeight)
         self.stackTop = stackTop
         NSLayoutConstraint.activate(keyConstraints + [
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -427,10 +426,10 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = Self.topPad + (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
+        let total = topPad + (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
         contentHeight?.isActive = false
         keysHeight = total
-        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight - Self.topPad))
+        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight - topPad))
         height.priority = UILayoutPriority(999)
         height.isActive = true
         contentHeight = height
@@ -2784,7 +2783,7 @@ final class KeyboardViewController: UIInputViewController {
         if above {
             // 1) 키보드를 위로 늘려 키 위에 붙인다 (키는 그대로 보이고 요청 칸에 칠 수 있다)
             stackTop?.constant = panelHeight
-            contentHeight?.constant = keysHeight - Self.topPad + panelHeight
+            contentHeight?.constant = keysHeight - topPad + panelHeight
         } else {
             // 2) 키 위에 덮어 띄운다 (예전 방식)
             panel.backgroundColor = UIColor(white: 0, alpha: 0.002) // 패널 밖 터치가 키로 안 새게
@@ -2811,7 +2810,7 @@ final class KeyboardViewController: UIInputViewController {
         host.view.removeFromSuperview()
         host.removeFromParent()
         translationHost = nil
-        stackTop?.constant = Self.topPad
+        stackTop?.constant = topPad
         contentHeight?.constant = keysHeight
         keyStack?.isHidden = false
         panelOverlay = false
@@ -2888,12 +2887,12 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(search)
         let height = EmojiSearchView.height * Self.scale
         NSLayoutConstraint.activate([
-            search.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.topPad),
+            search.topAnchor.constraint(equalTo: view.topAnchor, constant: topPad),
             search.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             search.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             search.heightAnchor.constraint(equalToConstant: height),
         ])
-        stackTop?.constant = Self.topPad + height
+        stackTop?.constant = topPad + height
         contentHeight?.constant = keysHeight + height
         emojiSearch = search
         let sink = makeSink()
@@ -2910,7 +2909,7 @@ final class KeyboardViewController: UIInputViewController {
         panelSink = nil
         client.sink = nil
         search.removeFromSuperview()
-        stackTop?.constant = Self.topPad
+        stackTop?.constant = topPad
         contentHeight?.constant = keysHeight
         refreshCandidates()
         view.setNeedsLayout()
