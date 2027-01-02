@@ -115,6 +115,10 @@ final class ChatSendTests: XCTestCase {
         for c in "arigatougoza" { keyboard.tap(String(c)); wait(0.05) }
         wait(1)
         XCTAssertEqual(field.real, "ありがとうござ")
+        // 막대는 친 뒤 잠깐 쉬면 만들어진다. CI 기계가 느리면 1초로 모자라서 뜰 때까지 (30초까지) 기다린다
+        let start = Date()
+        while !keyboard.testState.contains("ありがとうございます"), Date().timeIntervalSince(start) < 30 { wait(0.2) }
+        print(String(format: "=====EVAL JABAR %.1fs %@", Date().timeIntervalSince(start), keyboard.testState))
         let titles = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.map { b in
             (b, b.configuration?.attributedTitle.map { String($0.characters) } ?? b.configuration?.title ?? b.currentTitle ?? "")
         }

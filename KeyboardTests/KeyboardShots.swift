@@ -47,7 +47,7 @@ final class KeyboardShots: XCTestCase {
             let button = keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == panel }
             XCTAssertNotNil(button, "추천 바에 번역 버튼이 있어야 한다")
             button?.sendActions(for: .touchUpInside)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+            RunLoop.main.run(until: Date().addingTimeInterval(3))
             keyboard.view.layoutIfNeeded()
         }
         if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {

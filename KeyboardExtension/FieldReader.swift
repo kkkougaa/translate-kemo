@@ -3,11 +3,16 @@ import UIKit
 /// translate-kemo: 입력칸 글을 끝까지 읽는다. iOS 는 커서 앞뒤의 글을 일부만 넘겨주고 (긴 글·여러 문단), 긴 선택도
 /// 잘려 올 수 있어서, 번역·맞춤법이 글의 일부만 가져가곤 했다. 커서를 처음으로 보낸 뒤 끝까지 옮기며 이어 붙인다.
 @MainActor
-struct FieldReader {
+final class FieldReader {
     let proxy: UITextDocumentProxy
     static let limit = 12_000
-    /// 앱이 커서 옮긴 걸 알려 주기까지 기다리는 시간 (안 바뀌면 더 갈 데가 없는 것)
-    var patience = 0.25
+    /// 앱이 커서 옮긴 걸 알려 주기를 몇 번이나 (0.01초마다) 들여다볼지. 그래도 안 바뀌면 더 갈 데가 없는 것.
+    /// 시계가 아니라 횟수로: 키보드가 잠깐 멈췄다 깨면 한 번도 못 보고 끝으로 잘못 알아 글이 잘렸다
+    private let patience: Int
+    /// 이 앱이 가장 늦게 알려 준 때: 느린 앱에선 더 기다린다
+    private var slowest = 0
+
+    init(proxy: UITextDocumentProxy, patience: Int = 25) { (self.proxy, self.patience) = (proxy, patience) }
 
     struct Found: Equatable {
         /// 번역·맞춤법에 쓸 글: 고른 글이 있으면 그것, 없으면 칸 전체
@@ -25,9 +30,9 @@ struct FieldReader {
         guard offset != 0 else { return true }
         let old = around
         proxy.adjustTextPosition(byCharacterOffset: offset)
-        let end = CACurrentMediaTime() + patience
-        while CACurrentMediaTime() < end {
+        for look in 0..<max(patience, slowest * 4) {
             if around != old {
+                slowest = max(slowest, look)
                 try? await Task.sleep(nanoseconds: 10_000_000) // 앞뒤 글이 따로 바뀌는 앱이 있다
                 return true
             }
@@ -39,7 +44,7 @@ struct FieldReader {
     /// 칸 전체나 고른 글 전체. 못 읽으면 nil (그땐 커서가 옮겨졌을 수 있다)
     func read() async -> Found? {
         let selected = proxy.selectedText ?? "", first = around
-        let deadline = CACurrentMediaTime() + 6
+        let deadline = CACurrentMediaTime() + 10
         // 맨 앞으로: 한 번에 보이는 만큼씩, 안 보이면 한 글자 (문단 경계에선 앞 글이 비어 보인다)
         var back = 0
         while true {

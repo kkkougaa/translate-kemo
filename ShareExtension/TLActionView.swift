@@ -66,13 +66,21 @@ final class TLActionModel: ObservableObject {
         translate()
     }
 
-    func setEmpty() { empty = true }
+    func setEmpty() { (empty, busy) = (true, false) }
+
+    /// 키보드가 입력칸 글을 끝까지 읽는 중: 지금 보이는 글을 먼저 보여 준다
+    func setReading(_ t: String) {
+        source = t.trimmed
+        detect()
+        busy = true
+    }
 
     /// 번역은 못 하지만 글과 함께 알릴 것 (키보드에 전체 접근 허용이 없을 때)
     func setNotice(_ t: String, _ msg: String) {
         source = String(t.trimmed.prefix(12_000))
         empty = false
         detect()
+        busy = false
         error = msg
     }
 
@@ -288,7 +296,7 @@ struct TLActionView: View {
 
     var body: some View {
         if embedded {
-            ScrollView { cardContent.padding(18) }
+            ScrollView { cardContent.padding(.horizontal, 18).padding(.vertical, inKeyboard ? 8 : 18) }
                 .onAppear { shown = true }
         } else {
             overlayBody
@@ -340,14 +348,19 @@ struct TLActionView: View {
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header
+            if inKeyboard, !m.empty {
+                // 키보드에선 자리가 좁다: 이름 대신 언어를 닫기 버튼과 한 줄에
+                HStack { langPill; Spacer(); closeButton }
+            } else {
+                header
+            }
             if m.empty {
                 Text("번역할 글이 없어요")
                     .font(.system(size: 15))
                     .foregroundStyle(Color.taText2)
                     .padding(.vertical, 8)
             } else {
-                langPill
+                if !inKeyboard { langPill }
                 if let chips { chips }
                 sourceText
                 Divider()
@@ -383,17 +396,21 @@ struct TLActionView: View {
                 .font(.system(size: 16, weight: .bold))
                 .tracking(-0.4)
             Spacer()
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 32, height: 32)
-                    .liquidGlass()
-            }
-            .buttonStyle(.plain)
-            .tapHaptic()
-            .accessibilityLabel("닫기")
+            closeButton
         }
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(width: 32, height: 32)
+                .liquidGlass()
+        }
+        .buttonStyle(.plain)
+        .tapHaptic()
+        .accessibilityLabel("닫기")
     }
 
     private var langPill: some View {

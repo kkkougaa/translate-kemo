@@ -2440,7 +2440,8 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func readPanelTarget(_ done: @escaping @MainActor (String, PanelTarget) -> Void) {
+    /// `preview`: 끝까지 읽는 동안 먼저 보여 줄, 지금 보이는 글
+    private func readPanelTarget(preview: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (String, PanelTarget) -> Void) {
         let proxy = textDocumentProxy
         // 짧은 한 줄 선택은 잘리지 않는다: 고른 채로 둔다
         if let selected = proxy.selectedText, !selected.trimmed.isEmpty, selected.count < 80, !selected.contains(where: \.isNewline) {
@@ -2449,6 +2450,7 @@ final class KeyboardViewController: UIInputViewController {
         let seen = proxy.selectedText.flatMap { $0.trimmed.isEmpty ? nil : $0 }
             ?? (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
         guard !seen.trimmed.isEmpty || proxy.hasText else { return done("", .lost) }
+        preview(seen)
         whileMoving {
             if let found = await FieldReader(proxy: proxy).read() { done(found.text, .text(found.text, toEnd: found.toEnd)) }
             else { done(seen, .lost) }
@@ -2472,7 +2474,7 @@ final class KeyboardViewController: UIInputViewController {
         showPanel(TLKeyboardCard.host(model, sink: panelAbove ? makeSink() : nil,
                                       onClose: { [weak self] in self?.closeTranslation() },
                                       onReplace: { [weak self] text in self?.replaceTranslated(text, target) }))
-        readPanelTarget { [weak self] original, found in
+        readPanelTarget(preview: { [weak model] in model?.setReading($0) }) { [weak self] original, found in
             target = found
             if original.trimmed.isEmpty {
                 model.setEmpty()
@@ -2506,7 +2508,7 @@ final class KeyboardViewController: UIInputViewController {
                                                replaceTranslated(text, target)
                                            }
                                        }))
-        readPanelTarget { [weak self] original, found in
+        readPanelTarget(preview: { [weak model] in model?.setReading($0) }) { [weak self] original, found in
             target = found
             if original.trimmed.isEmpty {
                 model.fail("고칠 글이 없어요. 글을 쓰거나 고를 부분을 선택한 뒤 눌러 주세요.")
@@ -2574,7 +2576,7 @@ final class KeyboardViewController: UIInputViewController {
         whileMoving { [weak self] in
             guard let self else { return }
             let proxy = textDocumentProxy, distance = word.right.utf16.count
-            await FieldReader(proxy: proxy, patience: 0.4).move(distance)
+            await FieldReader(proxy: proxy, patience: 40).move(distance)
             guard proxy.documentContextBeforeInput?.hasSuffix(word.whole) == true else {
                 proxy.adjustTextPosition(byCharacterOffset: -distance)
                 caretNote = "이 앱에선 어절 끝에 커서를 두고 눌러 주세요"
@@ -2584,7 +2586,7 @@ final class KeyboardViewController: UIInputViewController {
             forgetTouches()
             lastInput = nil
             (offer, lastFix, review, lastTyped) = (nil, nil, nil, nil)
-            caretChoices = (text, [(text, text)] + others.map { ($0, $0) } + [("“\(word.whole)”", word.whole)], CACurrentMediaTime())
+            caretChoices = (text, [(text, text), ("“\(word.whole)”", word.whole)] + others.map { ($0, $0) }, CACurrentMediaTime())
         }
     }
 
@@ -2718,7 +2720,7 @@ final class KeyboardViewController: UIInputViewController {
         case .text(let original, let toEnd):
             // 읽은 글 끝으로 가서, 정말 그 글이 앞에 있을 때만 지우고 넣는다
             whileMoving { [weak self] in
-                await FieldReader(proxy: proxy, patience: 0.4).move(toEnd)
+                await FieldReader(proxy: proxy, patience: 40).move(toEnd)
                 let before = proxy.documentContextBeforeInput ?? ""
                 guard before.isEmpty ? original.last?.isNewline == true : before.hasSuffix(original.suffix(8)) || original.hasSuffix(before) else {
                     self?.giveCopy(text)

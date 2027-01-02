@@ -92,7 +92,10 @@ final class TLSpellModel: ObservableObject {
         run()
     }
 
-    func fail(_ message: String) { error = message }
+    func fail(_ message: String) { (busy, error) = (false, message) }
+
+    /// 글을 끝까지 읽는 중
+    func setReading(_ text: String) { (source, busy) = (text, true) }
 
     /// 추가 요청을 반영해 다시: 이때는 맞춤법만이 아니라 요청대로 고쳐도 된다
     func refine(_ req: String) {
