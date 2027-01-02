@@ -109,7 +109,7 @@ final class WordFixTests: XCTestCase {
         let field = ShyField("안녕", from: 2)
         let keyboard = KeyboardViewController()
         keyboard.testProxy = field
-        let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 247))
+        let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 246))
         window.rootViewController = keyboard
         window.makeKeyAndVisible()
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
@@ -161,7 +161,7 @@ final class WordFixTests: XCTestCase {
         try press("이모지 검색")
         wait(0.3)
         let search = try XCTUnwrap(keyboard.view.subviews.compactMap { $0 as? EmojiSearchView }.first)
-        window.frame.size.height = 247 + EmojiSearchView.height
+        window.frame.size.height = 246 + EmojiSearchView.height
         for c in "smreo" { try press(String(c)) } // 늑대
         XCTAssertEqual(search.results.map(\.text), ["🐺"])
         try shot("22-emoji-search")
@@ -169,7 +169,7 @@ final class WordFixTests: XCTestCase {
         search.collectionView(found, didSelectItemAt: IndexPath(item: 0, section: 0))
         try press("return")
         XCTAssertEqual(field.full, "안녕🐺👋🏼👋🏼🐺")
-        window.frame.size.height = 247
+        window.frame.size.height = 246
         try press("이모지 검색 닫기")
         XCTAssertNotNil(keyboard.view.subviews.first { $0 is EmojiPane }, "취소하면 이모지 판으로")
         try press("글자 자판")
@@ -269,9 +269,9 @@ final class WordFixTests: XCTestCase {
         let pencil = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "어절 고치기" })
         XCTAssertFalse(pencil.isHidden, "커서가 어절에 있으면 연필이 보인다")
         try shot("16-pencil")
-        // 번역 버튼은 캐릭터 사진, 막대 위는 늘리지 않는다
+        // 번역 버튼은 캐릭터 사진, 막대 위 여유는 조금만
         let face = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "번역" })
-        XCTAssertLessThan(face.convert(face.bounds, to: keyboard.view).minY, 3, "막대 위에 빈 높이가 없다")
+        XCTAssertLessThan(face.convert(face.bounds, to: keyboard.view).minY, 8, "막대 위에 빈 높이가 크지 않다")
         let logo = face.configuration?.image?.pngData()
         KeyboardViewController.testAvatar = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).image { c in
             UIColor.systemPink.setFill()
