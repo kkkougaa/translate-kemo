@@ -12,7 +12,8 @@ enum TLKeyboardCard {
                      onReplace: @escaping (String) -> Void) -> UIViewController {
         sink?.onSubmit = { [weak model] in model?.refine($0) }
         return UIHostingController(rootView: TLKeyboardPanel {
-            TLActionView(m: model, onClose: onClose, onReplace: onReplace, embedded: true, inKeyboard: true)
+            TLActionView(m: model, onClose: onClose, onReplace: onReplace, embedded: true, inKeyboard: true,
+                         chips: AnyView(TLToneChips(m: model)))
             if let sink { TLRequestRow(sink: sink, placeholder: "추가 요청 (예: 더 공손하게, 반말로)") }
         })
     }
@@ -58,6 +59,7 @@ struct TLKeyboardPanel<Content: View>: View {
 @MainActor
 final class TLSpellModel: ObservableObject {
     @Published private(set) var source = ""
+    private var full = ""
     @Published private(set) var result = ""
     @Published private(set) var error = ""
     @Published private(set) var busy = false
@@ -70,24 +72,23 @@ final class TLSpellModel: ObservableObject {
     private var request = ""
     /// 이번에 쓴 엔진 ("애플" / "제미나이"), 창 머리에 작게
     @Published private(set) var engineName = ""
-    /// 고른 말투 칩 (앱에 등록한 말투): 맞춤법 대신 이 말투로 바꿔 쓴다
-    @Published private(set) var tone: TLKeyboardTone?
+    /// 커서가 있는 어절 하나 (있으면 "이 어절만" 을 고를 수 있다)와 그것만 고치는 중인지
+    @Published private(set) var word: String?
+    @Published private(set) var wordOnly = false
+    private var context = ""
 
-    /// 앱에 등록한 말투들 (앱이 앱 그룹에 써 둔 것)
-    let tones: [TLKeyboardTone] = TLKeyboardTone.load()
-    /// 캐릭터 얼굴 (앱이 앱 그룹에 써 둔 작은 PNG)
-    let avatar: UIImage? = TLKeyboardTone.avatar()
-
-    /// 말투 칩: 같은 칩을 다시 누르면 맞춤법으로 돌아간다
-    func pick(_ t: TLKeyboardTone) {
-        tone = tone == t ? nil : t
+    func pick(wordOnly on: Bool) {
+        guard on != wordOnly else { return }
+        wordOnly = on
         run()
     }
 
     var unchanged: Bool { done && result.trimmed == source.trimmed }
 
-    func start(_ text: String) {
-        source = String(text.prefix(4000))
+    /// `word`: 커서가 있는 어절, `marked`: 그 어절에 ⟦ ⟧ 를 친 앞뒤 글
+    func start(_ text: String, word: String? = nil, marked: String = "") {
+        full = String(text.prefix(FieldReader.limit))
+        (self.word, context) = (word, marked)
         run()
     }
 
@@ -108,22 +109,20 @@ final class TLSpellModel: ObservableObject {
 
     func run() {
         task?.cancel()
+        source = wordOnly ? word ?? full : full
         let text = source
         guard !text.trimmed.isEmpty else { return }
         let apple = TLSpellEngine.useApple && TLSpellEngine.appleReady
         guard apple || settings.hasKey else { needKey = true; return }
         needKey = false
         busy = true; done = false; result = ""; error = ""
-        let prompt = (tone.map { t in """
-        아래 [글]을 [말투] 지시에 맞게 다시 써라.
-        - 글의 언어는 그대로 둔다 (말투 지시에 '번역'이라는 말이 있어도 번역하지 말고, 같은 언어로 말투만 바꾼다).
-        - 뜻과 내용은 그대로, 맞춤법과 띄어쓰기도 바르게.
-        - 설명, 따옴표, 머리말 없이 다시 쓴 글만 출력한다.
-        [말투] \(t.name)
-        \(t.prompt)
+        let prompt = (wordOnly ? """
+        너는 오타 교정기다. 아래 [글]에서 ⟦ ⟧ 로 표시한 어절 하나의 오타와 맞춤법만 앞뒤 맥락에 맞게 고쳐라.
+        - 말투, 신조어·줄임말·초성체, 언어는 그대로 둔다. 고칠 게 없으면 그 어절을 그대로 돌려준다.
+        - 나머지 글, ⟦ ⟧, 설명, 따옴표 없이 고친 어절만 출력한다.
         [글]
-        \(text)
-        """ } ?? """
+        \(context)
+        """ : """
         너는 맞춤법 교정기다. 아래 [글]의 맞춤법, 띄어쓰기, 오타, 문장부호만 고쳐라.
         - 말투(반말·존댓말), 신조어·줄임말·초성체(ㅋㅋ, ㄱㅊ 등), 이모지, 줄바꿈, 언어는 그대로 둔다.
         - 뜻을 바꾸거나 문장을 새로 쓰지 않는다. 고칠 게 없으면 그대로 돌려준다.
@@ -135,11 +134,11 @@ final class TLSpellModel: ObservableObject {
         [추가 요청] \(request)
         위 요청은 맞춤법 규칙보다 우선한다. 요청대로 [글]을 고쳐 쓰되, 고친 글만 출력한다.
         """)
-        var gen: [String: Any] = ["temperature": tone == nil ? 0.1 : 0.6, "maxOutputTokens": 2048]
+        var gen: [String: Any] = ["temperature": 0.1, "maxOutputTokens": 8192]
         if !settings.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(settings.effectiveModel) }
         let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
         let model = settings.effectiveModel, key = settings.apiKey.trimmed
-        let hasKey = settings.hasKey, temperature = tone == nil ? 0.1 : 0.6
+        let hasKey = settings.hasKey, temperature = 0.1
         engineName = apple ? "애플" : "제미나이"
         task = Task { [weak self] in
             do {
@@ -224,7 +223,7 @@ struct TLSpellView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkle").font(.tl(size: 15, weight: .semibold))
-                Text(m.tone.map { $0.name } ?? "AI 맞춤법").font(.tl(size: 15, weight: .semibold)).lineLimit(1)
+                Text("AI 맞춤법").font(.tl(size: 15, weight: .semibold)).lineLimit(1)
                 if !m.engineName.isEmpty {
                     Text(m.engineName).font(.tl(size: 11)).foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Color.taFill, in: Capsule())
@@ -238,32 +237,10 @@ struct TLSpellView: View {
                 }
                 .foregroundStyle(.secondary)
             }
-            if !m.tones.isEmpty {
-                // 말투 칩: 앱에 등록한 말투 (캐릭터 말투는 얼굴과 함께). 다시 누르면 맞춤법으로
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(m.tones) { t in
-                            let on = m.tone == t
-                            Button { m.pick(t) } label: {
-                                HStack(spacing: 4) {
-                                    if t.character {
-                                        if let face = m.avatar {
-                                            Image(uiImage: face).resizable().scaledToFill()
-                                                .frame(width: 18, height: 18).clipShape(Circle())
-                                        } else {
-                                            Image(systemName: "person.crop.circle").font(.tl(size: 14))
-                                        }
-                                    }
-                                    Text(t.name).font(.tl(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(on ? Color.taAccent.opacity(0.18) : Color.taFill, in: Capsule())
-                                .overlay(Capsule().stroke(on ? Color.taAccent : .clear, lineWidth: 1))
-                                .foregroundStyle(on ? Color.taAccent : .primary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+            if let word = m.word {
+                HStack(spacing: 6) {
+                    TLChip(title: "글 전체", on: !m.wordOnly) { m.pick(wordOnly: false) }
+                    TLChip(title: "이 어절만: \(word)", on: m.wordOnly) { m.pick(wordOnly: true) }
                 }
             }
             ScrollView {
@@ -428,12 +405,69 @@ struct TLClipPanel: View {
 
 // MARK: 말투 칩
 
+/// 둥근 선택 칩 (고른 것은 강조색)
+struct TLChip<Icon: View>: View {
+    let title: String
+    let on: Bool
+    @ViewBuilder var icon: Icon
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                icon
+                Text(title).font(.tl(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(on ? Color.taAccent.opacity(0.18) : Color.taFill, in: Capsule())
+            .overlay(Capsule().stroke(on ? Color.taAccent : .clear, lineWidth: 1))
+            .foregroundStyle(on ? Color.taAccent : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension TLChip where Icon == EmptyView {
+    init(title: String, on: Bool, action: @escaping () -> Void) {
+        self.init(title: title, on: on, icon: { EmptyView() }, action: action)
+    }
+}
+
+/// 번역 카드의 말투 칩: 앱에 등록한 말투로 번역한다 (캐릭터 말투는 얼굴과 함께). 다시 누르면 원래 말투로
+struct TLToneChips: View {
+    @ObservedObject var m: TLActionModel
+    var tones = TLKeyboardTone.load()
+    var avatar = TLKeyboardTone.avatar()
+
+    var body: some View {
+        if !tones.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(tones) { t in
+                        TLChip(title: t.name, on: m.tone?.name == t.name, icon: {
+                            if t.character {
+                                if let avatar {
+                                    Image(uiImage: avatar).resizable().scaledToFill().frame(width: 18, height: 18).clipShape(Circle())
+                                } else {
+                                    Image(systemName: "person.crop.circle").font(.tl(size: 14))
+                                }
+                            }
+                        }, action: { m.pickTone(t.translation) })
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 앱에 등록한 말투 하나 (TLShare 가 앱 그룹 "tl.kb_tones" 에 JSON 으로 써 둔다)
 struct TLKeyboardTone: Identifiable, Hashable {
     let name: String
     let prompt: String
     let character: Bool
     var id: String { name }
+    /// 번역 프롬프트에 넣는 꼴
+    var translation: Tone { Tone(id: character ? "character" : "kb:" + name, name: name, prompt: prompt) }
 
     static let group = "group.com.kouga.kemotranslate"
 

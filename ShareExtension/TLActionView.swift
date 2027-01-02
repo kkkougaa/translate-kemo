@@ -59,7 +59,7 @@ final class TLActionModel: ObservableObject {
     var tgtName: String { toKO ? "한국어" : TLLang.cfg(tgtLang).label }
 
     func setText(_ t: String) {
-        source = String(t.trimmed.prefix(4000))
+        source = String(t.trimmed.prefix(12_000))
         empty = source.isEmpty
         guard !empty else { return }
         detect()
@@ -70,7 +70,7 @@ final class TLActionModel: ObservableObject {
 
     /// 번역은 못 하지만 글과 함께 알릴 것 (키보드에 전체 접근 허용이 없을 때)
     func setNotice(_ t: String, _ msg: String) {
-        source = String(t.trimmed.prefix(4000))
+        source = String(t.trimmed.prefix(12_000))
         empty = false
         detect()
         error = msg
@@ -97,6 +97,13 @@ final class TLActionModel: ObservableObject {
             srcLang = l
             tgtLang = l
         }
+        translate()
+    }
+
+    /// 키보드 번역 카드의 말투 칩: 같은 칩을 다시 누르면 원래 말투로
+    @Published private(set) var tone: Tone?
+    func pickTone(_ t: Tone) {
+        tone = tone?.id == t.id ? nil : t
         translate()
     }
 
@@ -145,7 +152,7 @@ final class TLActionModel: ObservableObject {
             guard let self else { return }
             do {
                 let out = try await self.run(text, srcLang: sLang, tgtLang: tLang, strict: request.isEmpty,
-                                             extra: request, draw: draw)
+                                             extra: request, tone: tone, draw: draw)
                 guard my == self.seq else { return }
                 self.result = out.text
                 self.comment = out.comment
@@ -213,17 +220,17 @@ final class TLActionModel: ObservableObject {
     }
 
     /// 번역 요청 하나 — 프롬프트를 만들고 흘려 받은 뒤 본 앱과 같은 규칙으로 다듬는다
-    private func run(_ text: String, srcLang sLang: String, tgtLang tLang: String, strict: Bool, extra: String,
+    private func run(_ text: String, srcLang sLang: String, tgtLang tLang: String, strict: Bool, extra: String, tone: Tone? = nil,
                      draw: @escaping @MainActor (String) -> Void) async throws -> (text: String, comment: String) {
         let s = settings
         let outL = sLang == "ko" ? tLang : "ko", toKO = sLang != "ko"
         let glossary = Glossary.parse(s.glossary[tLang] ?? "")
-        let ctx = TLPrompt.Context(srcLang: sLang, tgtLang: tLang, tone: "none", strict: strict,
-                                   extraOn: !extra.isEmpty, extraText: extra, charPrompt: s.charPrompt,
-                                   tones: TLPrompt.defaultTones, glossary: glossary, bannedRaw: s.banned[tLang] ?? "")
+        let ctx = TLPrompt.Context(srcLang: sLang, tgtLang: tLang, tone: tone?.id ?? "none", strict: strict,
+                                   extraOn: !extra.isEmpty, extraText: extra, charPrompt: tone?.id == "character" ? tone?.prompt ?? "" : s.charPrompt,
+                                   tones: TLPrompt.defaultTones + (tone.map { [$0] } ?? []), glossary: glossary, bannedRaw: s.banned[tLang] ?? "")
         let prompt = TLPrompt.build(text, ctx)
         let parsed = TLText.parseInput(text)
-        var gen: [String: Any] = ["temperature": 0.3, "maxOutputTokens": 2048]
+        var gen: [String: Any] = ["temperature": 0.3, "maxOutputTokens": 8192]
         if !s.thinking { gen["thinkingConfig"] = Gemini.thinkingOff(s.effectiveModel) }
         let body: [String: Any] = ["contents": [["parts": [["text": prompt]]]], "generationConfig": gen]
         let timeout: TimeInterval = s.thinking ? 90 : 25
@@ -272,6 +279,8 @@ struct TLActionView: View {
     var canReplace = true
     /// 키보드 안에 띄울 때 — 글 칸에 칠 수 없으니 답장을 숨기고 키는 붙여 넣기로
     var inKeyboard = false
+    /// 언어 줄 아래에 더 보일 것 (키보드의 말투 칩)
+    var chips: AnyView?
     @State private var shown = false
     @State private var srcOpen = false
     @State private var replyOpen = false
@@ -339,6 +348,7 @@ struct TLActionView: View {
                     .padding(.vertical, 8)
             } else {
                 langPill
+                if let chips { chips }
                 sourceText
                 Divider()
                 resultArea

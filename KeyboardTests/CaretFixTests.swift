@@ -1,0 +1,131 @@
+import SeamtypeCore
+import UIKit
+import XCTest
+
+/// 앞뒤 글을 `window` 글자까지만 (문단 경계에서 끊어) 넘겨주고, 커서를 옮기면 조금 뒤에 알려 주는 입력칸
+@MainActor
+private final class ShyField: NSObject, UITextDocumentProxy {
+    var text: [Character], start: Int, end: Int
+    var window = 30, selectedLimit = 60
+    private var seen: (Int, Int)
+    init(_ text: String, from: Int? = nil, to: Int? = nil) {
+        self.text = Array(text)
+        start = from ?? self.text.count
+        end = to ?? start
+        seen = (start, end)
+    }
+    var full: String { String(text) }
+    private func changed() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [self] in seen = (start, end) } }
+    var documentContextBeforeInput: String? {
+        let s = min(seen.0, text.count), part = text[max(0, s - window)..<s]
+        return part.isEmpty ? nil : String(part.reversed().prefix { $0 != "\n" }.reversed())
+    }
+    var documentContextAfterInput: String? {
+        let e = min(seen.1, text.count)
+        return String(text[e..<min(text.count, e + window)].prefix { $0 != "\n" })
+    }
+    var selectedText: String? { seen.0 < seen.1 ? String(text[seen.0..<seen.1].prefix(selectedLimit)) : nil }
+    func insertText(_ t: String) { text.replaceSubrange(start..<end, with: Array(t)); start += t.count; end = start; seen = (start, end) }
+    func deleteBackward() {
+        if start < end { text.removeSubrange(start..<end) } else if start > 0 { text.remove(at: start - 1); start -= 1 }
+        end = start; seen = (start, end)
+    }
+    /// 실제처럼 UTF-16 단위로 센다
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        var at = offset < 0 ? start : end, left = abs(offset)
+        while left > 0, offset < 0 ? at > 0 : at < text.count {
+            left -= String(text[offset < 0 ? at - 1 : at]).utf16.count
+            at += offset < 0 ? -1 : 1
+        }
+        (start, end) = (at, at)
+        changed()
+    }
+    var documentInputMode: UITextInputMode? { nil }
+    let documentIdentifier = UUID()
+    var hasText: Bool { !text.isEmpty }
+    func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
+    func unmarkText() {}
+}
+
+@MainActor
+final class CaretFixTests: XCTestCase {
+    private lazy var heuristic = KeyboardViewController.makeHeuristic(preferences: LanguagePreferences(order: [.korean, .english, .japanese]))
+
+    private func fix(_ before: String, _ after: String) -> (String?, [String]) {
+        guard let word = CaretFix.find(before: before, after: after) else { return (nil, []) }
+        let start = CACurrentMediaTime()
+        let out = CaretFix.fixes(for: word, korean: heuristic.korean, english: heuristic.english)
+        print(String(format: "=====EVAL CARET %@|%@ → %@ %@ %.0fms", before, after, out.best ?? "nil", "\(out.others)", (CACurrentMediaTime() - start) * 1000))
+        return out
+    }
+
+    func testFixes() {
+        for (before, after, right) in [("이거 더비씨진", "것같디 어떡해", "더비싸진것같다"), ("나 안녕하세ㅛ", "", "안녕하세요"), ("너 머", "해 지금", "뭐해"),
+                                       ("오늘 왜이렇", "개 추워", "왜이렇게"), ("진짜 고마어", " 형", "고마워"), ("나 dkssud", "", "안녕"), ("i want teh", " book", "the")] {
+            let (best, others) = fix(before, after)
+            XCTAssertTrue(best == right || others.contains(right), "\(before)|\(after) → \(best ?? "nil") \(others)")
+        }
+        XCTAssertEqual(fix("이거 더비씨진", "것같디 어떡해").0, "더비싸진것같다")
+        for (before, after) in [("진짜 고마", "워 형"), ("새해", " 복 많이"), ("오늘 뭐", "해 지금"), ("내일 만나자", ""), ("나는 학교", "에 갔다")] {
+            XCTAssertNil(fix(before, after).0, "멀쩡한 말: \(before)|\(after)")
+        }
+        XCTAssertNil(CaretFix.find(before: "집에 갔다.", after: ""))
+        XCTAssertNil(CaretFix.find(before: "집에 ", after: ""))
+        let word = CaretFix.find(before: "어제 \"머", after: "해\" 라고")
+        XCTAssertEqual(word?.core, "머해"); XCTAssertEqual(word?.head, "\""); XCTAssertEqual(word?.tail, "\"")
+    }
+
+    private func read(_ field: ShyField) -> FieldReader.Found? {
+        var out: FieldReader.Found?
+        let done = expectation(description: "읽기")
+        Task { @MainActor in out = await FieldReader(proxy: field).read(); done.fulfill() }
+        wait(for: [done], timeout: 10)
+        return out
+    }
+
+    /// 긴 글·여러 문단·이모지·잘려 오는 선택도 전부 읽는다
+    func testReadsEverything() {
+        let long = (1...6).map { "문단 \($0) 입니다 😀 " + String(repeating: "가나다\($0) ", count: 12) }.joined(separator: "\n\n")
+        for at in [0, 50, long.count] {
+            let field = ShyField(long, from: at)
+            let found = read(field)
+            XCTAssertEqual(found?.text, long, "커서 \(at)")
+            XCTAssertEqual(field.start, at, "커서는 제자리로")
+        }
+        for (from, to) in [(0, long.count), (5, 200), (70, 260), (3, 90)] {
+            let field = ShyField(long, from: from, to: to)
+            XCTAssertEqual(read(field)?.text, String(Array(long)[from..<to]), "고른 글 \(from)~\(to)")
+            XCTAssertEqual(field.start, to, "커서는 고른 글 끝에")
+        }
+        XCTAssertEqual(read(ShyField("짧은 글"))?.text, "짧은 글")
+    }
+
+    /// 실제 키보드: 어절 가운데 커서 → 수정 → 바뀌고, 막대의 원래 글을 누르면 되돌아온다
+    func testButton() throws {
+        let field = ShyField("이거 더비씨진것같디 어떡해", from: 6)
+        let keyboard = KeyboardViewController()
+        keyboard.testProxy = field
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 255))
+        window.rootViewController = keyboard
+        window.makeKeyAndVisible()
+        func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func press(_ title: String) throws {
+            let button = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }
+                .first { $0.configuration?.attributedTitle.map { String($0.characters) } == title }, title)
+            button.sendActions(for: .touchUpInside)
+            wait(0.8)
+        }
+        wait(0.3)
+        keyboard.selectionDidChange(nil)
+        try press("수정")
+        XCTAssertEqual(field.full, "이거 더비싸진것같다 어떡해")
+        XCTAssertEqual(field.start, 11)
+        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
+            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/14-caretfix.png"))
+        }
+        try press("“더비씨진것같디”")
+        XCTAssertEqual(field.full, "이거 더비씨진것같디 어떡해")
+    }
+}

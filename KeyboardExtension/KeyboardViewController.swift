@@ -157,6 +157,31 @@ final class KeyboardViewController: UIInputViewController {
     /// 그 전 iOS 는 맨 아랫줄이 11/3pt 잘려 바닥에 붙었다. 막대는 32pt (번역 버튼 30pt 그대로) 로 얇게.
     private static var clipped: CGFloat { if #available(iOS 26, *) { return 0 }; return 11 / 3 }
     private static var systemBottom: CGFloat { if #available(iOS 26, *) { return 6.5 }; return 0 }
+    /// 아이폰 기본 키보드처럼 위 모서리를 둥글게 (iOS 26): 막대 위를 조금 늘려 번역·AI 버튼이 둥근 모서리에 안 걸리게
+    private static var topPad: CGFloat { if #available(iOS 26, *) { return 8 * scale }; return 0 }
+    private static let topRadius: CGFloat = 26
+    /// 위가 둥근 바탕판 (뷰 자체는 터치를 받을 만큼만 칠한다)
+    private var plate: UIView?
+    private func setBackground(_ color: UIColor?) {
+        let touchable = UIColor(white: 0, alpha: 0.002)
+        guard #available(iOS 26, *), let color else {
+            plate?.removeFromSuperview()
+            plate = nil
+            view.backgroundColor = color ?? touchable
+            return
+        }
+        view.backgroundColor = touchable
+        let plate = self.plate ?? UIView(frame: view.bounds)
+        plate.backgroundColor = color
+        plate.isUserInteractionEnabled = false
+        plate.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        plate.layer.cornerRadius = Self.topRadius * Self.scale
+        plate.layer.cornerCurve = .continuous
+        plate.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        plate.frame = view.bounds
+        view.insertSubview(plate, at: 0)
+        self.plate = plate
+    }
     private static var barHeight: CGFloat { if #available(iOS 26, *) { return 32 }; return 36 }
     /// On a full-width iPad keyboard, heights, margins and type are this much bigger (widths follow
     /// the screen already); 1 on iPhone and the iPad's floating (compact) keyboard.
@@ -376,7 +401,7 @@ final class KeyboardViewController: UIInputViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         // 번역·AI 패널이 열리면 키를 그만큼 아래로 (패널은 키보드 위에 붙는다)
-        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? 0 : panelHeight)
+        let stackTop = stack.topAnchor.constraint(equalTo: view.topAnchor, constant: translationHost == nil ? Self.topPad : panelHeight)
         self.stackTop = stackTop
         NSLayoutConstraint.activate(keyConstraints + [
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -395,10 +420,10 @@ final class KeyboardViewController: UIInputViewController {
         // 키보드 높이를 딱 이만큼으로 iOS 에 알린다. 안 그러면 iOS 가 가끔 더 큰 높이를 줘서
         // (번역 카드를 닫은 뒤, 다시 그린 뒤, 다른 키보드에서 넘어올 때) 막대 위에 빈칸이 생겼다.
         let keyHeight = Self.keyHeight * shape.height
-        let total = (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
+        let total = Self.topPad + (Self.barHeight + keyHeight * 4 - Self.clipped) * Self.scale + barGap + rowGap * 3 + shape.bottom + Self.systemBottom * Self.scale
         contentHeight?.isActive = false
         keysHeight = total
-        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight))
+        let height = view.heightAnchor.constraint(equalToConstant: total + (translationHost == nil ? 0 : panelHeight - Self.topPad))
         height.priority = UILayoutPriority(999)
         height.isActive = true
         contentHeight = height
@@ -472,7 +497,7 @@ final class KeyboardViewController: UIInputViewController {
             // 눈에 안 보일 만큼만 칠해 두면 틈의 터치도 KeyStack.hitTest 로 와서 가까운 키로 간다.
             // 기본 테마: 바탕을 칠하지 않으면 iOS 26 유리판이 비쳐서 앱마다 색이 달라졌다 (어두운 키 + 밝은 바탕)
             let solid = Self.preferences?.solidBackground != false
-            view.backgroundColor = colors.background ?? (solid ? Self.solidBackground : UIColor(white: 0, alpha: 0.002))
+            setBackground(colors.background ?? (solid ? Self.solidBackground : nil))
             buildKeys()
             if builtMode == .symbols { setNumbers(true) }
         }
@@ -691,6 +716,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
+        if readingField { return } // 글을 읽느라 우리가 커서를 옮기는 중
+        defer { caretChanged() }
         if check != nil { check?.echoed = true; return } // 확인 중: pollCheck 가 본다 (여기서 바로 쓰면 뒤따르는 알림이 옛 글로 단어를 끊는다)
         // 글을 쓴 직후 (0.5초 안) 라도 메아리치곤 늦은 알림: 치자마자 보냈을 수 있다 → 다음 글자는 확인하고 합친다
         if !client.marked.isEmpty, client.sink == nil, CACurrentMediaTime() - client.lastWriteAt > 0.15 { suspectAt = CACurrentMediaTime() }
@@ -732,6 +759,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
+        if readingField { return }
+        defer { caretChanged() }
         checkSensitive()
         if check == nil { documentChanged() }
     }
@@ -1371,6 +1400,7 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         offer = nil
+        (caretChoices, caretNote) = (nil, nil)
         let earlier = review
         let key: InputSession.Key
         switch title {
@@ -2159,6 +2189,7 @@ final class KeyboardViewController: UIInputViewController {
                 }
             }
         }
+        if candidates.isEmpty { addCaretFix() }
         if let offer, candidates.isEmpty, session.keys.isEmpty, client.sink == nil {
             addCandidate(offer.label, selected: false) { [unowned self] in
                 self.offer = nil
@@ -2386,50 +2417,171 @@ final class KeyboardViewController: UIInputViewController {
         if g.direction == .right { if !clipTools { showClipTools() } } else if clipTools { showClipTools() }
     }
 
-    /// 번역·AI 패널이 읽을 글: 고른 글이 있으면 그것만, 없으면 입력칸 글 전체.
-    /// 키보드가 읽을 수 있는 건 iOS 가 넘겨주는 앞뒤 글까지라, 아주 긴 글은 그 부분만 바뀐다.
-    private func panelTarget() -> (text: String, whole: Bool) {
+    /// 번역·AI 패널이 읽을 글: 고른 글이 있으면 그것만, 없으면 입력칸 글 전체
+    private enum PanelTarget {
+        case selection                     // 고른 채로 있다: 그 자리에 넣으면 바뀐다
+        case text(String, toEnd: Int)      // 커서에서 `toEnd` 만큼 가면 그 글의 끝
+        case lost                          // 끝까지 못 읽었다: 바꿔 넣지 않고 복사해 준다
+    }
+    /// 글을 읽거나 어절을 바꾸느라 커서를 옮기는 중 (그동안의 알림과 터치는 무시한다)
+    private var readingField = false
+
+    private func whileMoving(_ work: @escaping @MainActor () async -> Void) {
+        guard !readingField else { return }
+        readingField = true
+        view.isUserInteractionEnabled = false
+        Task { @MainActor [weak self] in
+            await work()
+            self?.readingField = false
+            self?.view.isUserInteractionEnabled = true
+            self?.refreshCandidates()
+        }
+    }
+
+    private func readPanelTarget(_ done: @escaping @MainActor (String, PanelTarget) -> Void) {
+        let proxy = textDocumentProxy
+        // 짧은 한 줄 선택은 잘리지 않는다: 고른 채로 둔다
+        if let selected = proxy.selectedText, !selected.trimmed.isEmpty, selected.count < 80, !selected.contains(where: \.isNewline) {
+            return done(selected, .selection)
+        }
+        let seen = proxy.selectedText.flatMap { $0.trimmed.isEmpty ? nil : $0 }
+            ?? (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? "")
+        guard !seen.trimmed.isEmpty || proxy.hasText else { return done("", .lost) }
+        whileMoving {
+            if let found = await FieldReader(proxy: proxy).read() { done(found.text, .text(found.text, toEnd: found.toEnd)) }
+            else { done(seen, .lost) }
+        }
+    }
+
+    private func settleForPanel() {
         settleCheck(.now)
         session.commitForNewContext(client: client) // 치던 글자를 먼저 확정
         forgetTouches()
         lastInput = nil
         refreshCandidates()
-        let proxy = textDocumentProxy
-        if let selected = proxy.selectedText, !selected.trimmed.isEmpty { return (selected, false) }
-        return ((proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? ""), true)
     }
 
     /// 번역 카드: 공유 시트와 같은 카드를 키보드 위에 붙여 띄운다 (키는 그대로 아래에).
     private func openTranslation() {
         closeTranslation()
-        let (original, whole) = panelTarget()
+        settleForPanel()
         let model = TLActionModel()
+        var target = PanelTarget.lost
         showPanel(TLKeyboardCard.host(model, sink: panelAbove ? makeSink() : nil,
                                       onClose: { [weak self] in self?.closeTranslation() },
-                                      onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
-        if original.trimmed.isEmpty {
-            model.setEmpty()
-        } else if !hasFullAccess {
-            model.setNotice(original, "번역하려면 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
-        } else {
-            model.setText(original)
+                                      onReplace: { [weak self] text in self?.replaceTranslated(text, target) }))
+        readPanelTarget { [weak self] original, found in
+            target = found
+            if original.trimmed.isEmpty {
+                model.setEmpty()
+            } else if self?.hasFullAccess != true {
+                model.setNotice(original, "번역하려면 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
+            } else {
+                model.setText(original)
+            }
         }
     }
 
-    /// AI 맞춤법: 같은 자리에 고친 글을 보여 주고 바꿔 넣는다.
+    /// AI 맞춤법: 같은 자리에 고친 글을 보여 주고 바꿔 넣는다. 커서가 어절에 있으면 그 어절만 고칠 수도 있다.
     private func openSpell() {
         closeTranslation()
-        let (original, whole) = panelTarget()
+        settleForPanel()
+        let word = caretWord()
+        let near = word.map { w in
+            String((textDocumentProxy.documentContextBeforeInput ?? "").dropLast(w.left.count).suffix(300)) + "⟦" + w.whole + "⟧"
+                + String((textDocumentProxy.documentContextAfterInput ?? "").dropFirst(w.right.count).prefix(300))
+        }
         let model = TLSpellModel()
+        var target = PanelTarget.lost
         showPanel(TLKeyboardCard.spell(model, sink: panelAbove ? makeSink() : nil,
                                        onClose: { [weak self] in self?.closeTranslation() },
-                                       onReplace: { [weak self] text in self?.replaceTranslated(text, original: original, whole: whole) }))
-        if original.trimmed.isEmpty {
-            model.fail("고칠 글이 없어요. 글을 쓰거나 고를 부분을 선택한 뒤 눌러 주세요.")
-        } else if !hasFullAccess {
-            model.fail("AI 맞춤법은 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
-        } else {
-            model.start(original)
+                                       onReplace: { [weak self, weak model] text in
+                                           guard let self else { return }
+                                           if model?.wordOnly == true, let word {
+                                               closeTranslation()
+                                               replaceCaretWord(word, with: text.trimmed, others: [])
+                                           } else {
+                                               replaceTranslated(text, target)
+                                           }
+                                       }))
+        readPanelTarget { [weak self] original, found in
+            target = found
+            if original.trimmed.isEmpty {
+                model.fail("고칠 글이 없어요. 글을 쓰거나 고를 부분을 선택한 뒤 눌러 주세요.")
+            } else if self?.hasFullAccess != true {
+                model.fail("AI 맞춤법은 인터넷이 필요해요. 설정 → 일반 → 키보드 → 키보드 → translate-kemo 에서 '전체 접근 허용'을 켜 주세요.")
+            } else {
+                model.start(original, word: word?.whole, marked: near ?? "")
+            }
+        }
+    }
+
+    // MARK: - 커서가 있는 어절 고치기
+
+    /// 고친 뒤 막대에 띄우는 것: 지금 들어가 있는 글과 바꿀 수 있는 글들 (원래 글 포함)
+    private var caretChoices: (current: String, options: [(label: String, text: String)])?
+    private var caretNote: String?
+    private var shownCaretWord: CaretFix.Word?
+
+    private func caretWord() -> CaretFix.Word? {
+        guard Self.session != nil, session.keys.isEmpty, client.marked.isEmpty, client.sink == nil, !sensitive, !typesRaw,
+              (textDocumentProxy.selectedText ?? "").isEmpty else { return nil }
+        return CaretFix.find(before: textDocumentProxy.documentContextBeforeInput ?? "", after: textDocumentProxy.documentContextAfterInput ?? "")
+    }
+
+    /// 커서가 다른 어절로 갔으면 막대의 "수정" 을 켜고 끈다
+    private func caretChanged() {
+        guard Self.session != nil, keyStack != nil, session.keys.isEmpty, session.conversion == nil, check == nil else { return }
+        if let c = caretChoices, textDocumentProxy.documentContextBeforeInput?.hasSuffix(c.current) != true { caretChoices = nil }
+        let word = caretWord()
+        guard word != shownCaretWord else { return }
+        caretNote = nil
+        refreshCandidates()
+    }
+
+    private func addCaretFix() {
+        let word = caretWord()
+        shownCaretWord = word
+        if let caretNote { addCandidate(caretNote, selected: false) {} }
+        if let c = caretChoices {
+            for option in c.options where option.text != c.current {
+                addCandidate(option.label, selected: false) { [unowned self] in
+                    guard swap(c.current, with: option.text) else { caretChoices = nil; return }
+                    caretChoices = (option.text, c.options)
+                }
+            }
+        } else if let word, caretNote == nil {
+            addCandidate(Self.iconPrefix + "wand.and.stars|수정", selected: false) { [unowned self] in fixCaretWord(word) }
+        }
+    }
+
+    private func fixCaretWord(_ word: CaretFix.Word) {
+        let (best, others) = CaretFix.fixes(for: word, korean: heuristic.korean, english: heuristic.english)
+        guard let best else {
+            caretNote = "고칠 게 없어요"
+            return
+        }
+        if !sensitive { SlipLog.write("CARET \(word.core) → \(best)") }
+        replaceCaretWord(word, with: word.head + best + word.tail, others: others.map { word.head + $0 + word.tail })
+    }
+
+    /// 커서를 어절 끝으로 옮겨 통째로 바꾼다. 앱이 커서를 제대로 안 옮겼으면 손대지 않는다
+    private func replaceCaretWord(_ word: CaretFix.Word, with text: String, others: [String]) {
+        guard !text.isEmpty else { return }
+        whileMoving { [weak self] in
+            guard let self else { return }
+            let proxy = textDocumentProxy, distance = word.right.utf16.count
+            await FieldReader(proxy: proxy, patience: 0.4).move(distance)
+            guard proxy.documentContextBeforeInput?.hasSuffix(word.whole) == true else {
+                proxy.adjustTextPosition(byCharacterOffset: -distance)
+                caretNote = "이 앱에선 어절 끝에 커서를 두고 눌러 주세요"
+                return
+            }
+            guard swap(word.whole, with: text) else { return }
+            forgetTouches()
+            lastInput = nil
+            (offer, lastFix, review, lastTyped) = (nil, nil, nil, nil)
+            caretChoices = (text, [(text, text)] + others.map { ($0, $0) } + [("“\(word.whole)”", word.whole)])
         }
     }
 
@@ -2499,7 +2651,7 @@ final class KeyboardViewController: UIInputViewController {
         if above {
             // 1) 키보드를 위로 늘려 키 위에 붙인다 (키는 그대로 보이고 요청 칸에 칠 수 있다)
             stackTop?.constant = panelHeight
-            contentHeight?.constant = keysHeight + panelHeight
+            contentHeight?.constant = keysHeight - Self.topPad + panelHeight
         } else {
             // 2) 키 위에 덮어 띄운다 (예전 방식)
             panel.backgroundColor = UIColor(white: 0, alpha: 0.002) // 패널 밖 터치가 키로 안 새게
@@ -2524,7 +2676,7 @@ final class KeyboardViewController: UIInputViewController {
         host.view.removeFromSuperview()
         host.removeFromParent()
         translationHost = nil
-        stackTop?.constant = 0
+        stackTop?.constant = Self.topPad
         contentHeight?.constant = keysHeight
         keyStack?.isHidden = false
         panelOverlay = false
@@ -2552,19 +2704,36 @@ final class KeyboardViewController: UIInputViewController {
     }
     private weak var aiButton: UIButton?
 
-    private func replaceTranslated(_ text: String, original: String, whole: Bool) {
+    private func replaceTranslated(_ text: String, _ target: PanelTarget) {
         closeTranslation()
         let proxy = textDocumentProxy
-        if whole {
-            // 커서를 읽은 글 끝으로 보내고 읽은 만큼 지운다 (고른 글이면 insertText 가 그 자리를 바꾼다)
-            let after = proxy.documentContextAfterInput ?? ""
-            if !after.isEmpty { proxy.adjustTextPosition(byCharacterOffset: after.count) }
-            for _ in 0..<original.count { proxy.deleteBackward() }
+        switch target {
+        case .selection:
+            proxy.insertText(text) // 고른 글 자리에 들어간다
+        case .lost:
+            giveCopy(text)
+        case .text(let original, let toEnd):
+            // 읽은 글 끝으로 가서, 정말 그 글이 앞에 있을 때만 지우고 넣는다
+            whileMoving { [weak self] in
+                await FieldReader(proxy: proxy, patience: 0.4).move(toEnd)
+                let before = proxy.documentContextBeforeInput ?? ""
+                guard before.isEmpty ? original.last?.isNewline == true : before.hasSuffix(original.suffix(8)) || original.hasSuffix(before) else {
+                    self?.giveCopy(text)
+                    return
+                }
+                for _ in 0..<original.count { proxy.deleteBackward() }
+                proxy.insertText(text)
+            }
         }
-        proxy.insertText(text)
         forgetTouches()
         lastInput = nil
         refreshCandidates()
+    }
+
+    /// 글을 안전하게 바꿔 넣을 수 없을 때: 복사해 두고 알린다
+    private func giveCopy(_ text: String) {
+        UIPasteboard.general.string = text
+        caretNote = "복사해 뒀어요. 붙여 넣어 주세요"
     }
 
 }

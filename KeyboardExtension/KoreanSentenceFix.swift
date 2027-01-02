@@ -31,6 +31,8 @@ enum KoreanSentenceFix {
         var words: [String] = []
         var slips = 0
         var unknown = 0
+        /// 다음 단어의 앞말 (모르는 조각 뒤면 문장 처음으로)
+        var last = KoreanContext.start
     }
 
     /// 글자 한 칸 (음절이나 깨진 낱자) 과 그 키
@@ -45,8 +47,26 @@ enum KoreanSentenceFix {
         let context = KoreanContext.shared
         guard context.isAvailable, keys.count <= 50, let composed = HangulComposer.compose(keys: keys),
               !model.isVocabularyWord(composed.text) else { return nil }
+        guard let (units, head, tail) = split(composed.text) else { return nil }
+        let broken = units.contains(where: \.isJamo)
+        guard (broken ? 2 : 3)...14 ~= units.count, units.filter(\.isJamo).count <= 2 else { return nil }
+
+        let score = scorer(model)
+        guard let own = paths(units, before: before, fixing: false, model: model, score: score).first, own.unknown > 0 else { return nil }
+        let found = paths(units, before: before, fixing: true, model: model, score: score)
+        guard let fixed = found.first, fixed.slips > 0, fixed.unknown == 0, fixed.slips <= max(1, units.count / 3),
+              broken || fixed.words.count >= 2 || stem(of: fixed.words[0], model) != nil,
+              fixed.score - own.score >= gain else { return nil }
+        let text = fixed.words.joined()
+        // 비슷하게 그럴듯한 다른 글이 있으면 안 고친다
+        if let other = found.first(where: { $0.words.joined() != text }), fixed.score - other.score < (broken ? 2 : 1.1) { return nil }
+        return head + text + tail
+    }
+
+    /// 친 글을 글자 칸으로: 앞의 초성체와 끝의 ㅋㅋ·ㅠㅠ 는 떼어 둔다
+    private static func split(_ text: String) -> (units: [Unit], head: String, tail: String)? {
         var units: [Unit] = []
-        for c in composed.text {
+        for c in text {
             guard let k = DubeolsikLayout.keys(for: String(c)) ?? jamoKeys[c] else { return nil }
             units.append(Unit(character: c, keys: k))
         }
@@ -75,11 +95,13 @@ enum KoreanSentenceFix {
             units.removeFirst(lead)
             guard let next = units.first, !"은는음임".contains(next.character) else { return nil }
         }
-        let broken = units.contains(where: \.isJamo)
-        guard (broken ? 2 : 3)...14 ~= units.count, units.filter(\.isJamo).count <= 2 else { return nil }
+        return (units, head, tail)
+    }
 
+    private static func scorer(_ model: KoreanModel) -> (String, String) -> Double {
+        let context = KoreanContext.shared
         var scores: [String: Double] = [:]
-        let score = { (w: String, previous: String) -> Double in
+        return { (w: String, previous: String) -> Double in
             let key = previous + " " + w
             if let s = scores[key] { return s }
             var s = context.score(w, before: previous, model: model)
@@ -89,16 +111,39 @@ enum KoreanSentenceFix {
             scores[key] = s
             return s
         }
-        guard let own = paths(units, before: before, fixing: false, model: model, score: score).first, own.unknown > 0 else { return nil }
-        let found = paths(units, before: before, fixing: true, model: model, score: score)
-        guard let fixed = found.first, fixed.slips > 0, fixed.unknown == 0, fixed.slips <= max(1, units.count / 3),
-              broken || fixed.words.count >= 2 || stem(of: fixed.words[0], model) != nil,
-              fixed.score - own.score >= gain else { return nil }
-        let text = fixed.words.joined()
-        // 비슷하게 그럴듯한 다른 글이 있으면 안 고친다
-        if let other = found.first(where: { $0.words.joined() != text }), fixed.score - other.score < (broken ? 2 : 1.1) { return nil }
-        return head + text + tail
     }
+
+    /// 한글 글의 두벌식 키 (홀로 있는 낱자도)
+    static func keys(of text: String) -> String? {
+        var out = ""
+        for c in text {
+            guard let k = DubeolsikLayout.keys(for: String(c)) ?? jamoKeys[c] else { return nil }
+            out += k
+        }
+        return out
+    }
+
+    /// 사람이 틀렸다고 짚은 어절의 고침: 가장 그럴듯한 것과 (아는 말인데 더 나은 게 없으면 nil) 후보 넷까지.
+    /// 저절로 고칠 때와 달리 빠뜨린 키를 늘 넣어 보고, 비슷한 후보가 있어도 1등을 고른다. 모의실험: 한 군데 틀린 말의
+    /// 91% 를 맞히고 95% 는 후보에 있다, 멀쩡한 말은 안 바꾼다 (`knownMargin`).
+    static func suggest(keys: String, before: String, after: String?, model: KoreanModel) -> (best: String?, all: [String]) {
+        guard KoreanContext.shared.isAvailable, keys.count <= 50, let text = HangulComposer.compose(keys: keys)?.text,
+              let (units, head, tail) = split(text), (1...14).contains(units.count) else { return (nil, []) }
+        let score = scorer(model), typed = String(units.map(\.character))
+        guard let own = paths(units, before: before, after: after, fixing: false, bold: true, model: model, score: score).first else { return (nil, []) }
+        var all: [String] = [], top: Path?
+        for path in paths(units, before: before, after: after, fixing: true, bold: true, model: model, score: score) {
+            let word = path.words.joined()
+            guard path.unknown == 0, path.slips > 0, path.slips <= max(2, units.count / 2), word != typed, !all.contains(word) else { continue }
+            if top == nil { top = path }
+            all.append(word)
+            if all.count == 4 { break }
+        }
+        guard let top else { return (nil, []) }
+        let sure = own.unknown > 0 || top.score - own.score >= knownMargin
+        return (sure ? head + all[0] + tail : nil, all.map { head + $0 + tail })
+    }
+    private static let knownMargin = -1.0
 
     /// 영어로 판단됐지만 깨진 한글일 수 있는 키인가
     static func isMisreadKorean(_ keys: String, english: EnglishModel) -> Bool {
@@ -115,10 +160,10 @@ enum KoreanSentenceFix {
     }()
 
     /// 그럴듯하게 쪼갠 길들, 좋은 것부터. 자리마다 점수 높은 `beamWidth` 개만 이어 간다
-    private static func paths(_ units: [Unit], before: String, fixing: Bool, model: KoreanModel,
-                             score: (String, String) -> Double) -> [Path] {
+    private static func paths(_ units: [Unit], before: String, after: String? = nil, fixing: Bool, bold: Bool = false, model: KoreanModel,
+                              score: (String, String) -> Double) -> [Path] {
         var beams = [[String: Path]](repeating: [:], count: units.count + 1)
-        beams[0][before] = Path()
+        beams[0][before] = Path(last: before)
         for i in units.indices {
             let states = beams[i].sorted { $0.value.score != $1.value.score ? $0.value.score > $1.value.score : $0.key < $1.key }.prefix(beamWidth)
             guard !states.isEmpty else { continue }
@@ -131,17 +176,21 @@ enum KoreanSentenceFix {
                     options.append((word: piece, cost: unknownSyllable * Double(j - i) + unknownPiece + (broken ? brokenPiece : 0), slips: 0, unknown: 1))
                 }
                 if fixing, j - i > 1 { // 한 음절짜리는 이웃이 너무 많아 안 고친다
-                    for (w, cost) in neighbors(of: piece, keys: span.map(\.keys).joined(), broken: broken) where isWord(w, model) {
+                    for (w, cost) in neighbors(of: piece, keys: span.map(\.keys).joined(), broken: broken, free: broken || bold) where isWord(w, model) {
                         options.append((word: w, cost: cost, slips: 1, unknown: 0))
                     }
                 }
-                for (previous, path) in states {
+                for (_, path) in states {
+                    let previous = path.last
                     for o in options {
-                        let total = path.score + o.cost + (o.unknown > 0 ? 0 : score(o.word, previous))
-                        let key = o.unknown > 0 ? KoreanContext.start : o.word
+                        var total = path.score + o.cost + (o.unknown > 0 ? 0 : score(o.word, previous))
+                        if let after, j == units.count, o.unknown == 0 { total += 0.7 * score(after, o.word) }
+                        let last = o.unknown > 0 ? KoreanContext.start : o.word
+                        // 후보를 여럿 낼 때는 끝 단어가 같은 길도 따로 둔다
+                        let key = bold ? (path.words + [o.word]).joined(separator: " ") + (o.unknown > 0 ? "?" : "") : last
                         if let held = beams[j][key], held.score >= total { continue }
                         beams[j][key] = Path(score: total, words: path.words + [o.word],
-                                             slips: path.slips + o.slips, unknown: path.unknown + o.unknown)
+                                             slips: path.slips + o.slips, unknown: path.unknown + o.unknown, last: last)
                     }
                 }
             }
@@ -165,11 +214,11 @@ enum KoreanSentenceFix {
     }
 
     /// 한 군데 실수를 되돌린 말들과 그 값. 깨진 조각이면 빠뜨린 키도 넣어 보고, 글자 수가 달라져도 된다
-    private static func neighbors(of piece: String, keys: String, broken: Bool) -> [String: Double] {
+    private static func neighbors(of piece: String, keys: String, broken: Bool, free: Bool) -> [String: Double] {
         var out: [String: Double] = [:]
         func add(_ k: String, _ cost: Double) {
             guard let c = HangulComposer.compose(keys: k), c.strayJamo.isEmpty, c.text != piece,
-                  broken ? c.text.count >= 2 : c.text.count == piece.count else { return }
+                  free ? c.text.count >= (broken ? 2 : 1) : c.text.count == piece.count else { return }
             out[c.text] = max(out[c.text] ?? -.infinity, cost)
         }
         for k in Suggestions.oneSlip(keys) { add(k, slipCost) }
@@ -179,7 +228,7 @@ enum KoreanSentenceFix {
             c[i] = Character(chars[i].isUppercase ? chars[i].lowercased() : chars[i].uppercased())
             add(String(c), shiftCost)
         }
-        if broken, piece.count <= 5 {
+        if free, piece.count <= (broken ? 5 : 4) {
             for i in 0...chars.count {
                 for letter in "qwertyuiopasdfghjklzxcvbnmQWERTOP" {
                     var c = chars
