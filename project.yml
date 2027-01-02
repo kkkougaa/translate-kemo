@@ -240,6 +240,7 @@ targets:
       - path: ShareExtension/Assets.xcassets
       - path: ShareExtension/TLActionView.swift
       - path: ShareExtension/TLActionStore.swift
+      - path: App/Translator/TLKeyPhoto.swift
       - path: App/Translator/TLText.swift
       - path: App/Translator/TLPrompt.swift
       - path: App/Translator/Gemini.swift

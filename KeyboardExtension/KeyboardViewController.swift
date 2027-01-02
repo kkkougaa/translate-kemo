@@ -99,6 +99,11 @@ final class KeyboardViewController: UIInputViewController {
     static var pressedKeyColor = KeyShape().colors().pressed
     /// 테마의 글자 색 (기본: 시스템 글자 색)
     static var textColor: UIColor = .label
+    /// 키 위의 글자 색과 누른 글자 풍선의 바탕: 직접 고른 색 → 사진이 있으면 흰색 → 테마
+    static var keyTextColor: UIColor = .label
+    private static var popupColor: UIColor = .white
+    /// 키캡에 까는 사진 (KeyPhoto)
+    private var photo: UIImage?
     static var hintColor: UIColor = .secondaryLabel
     static var hintStyle = 1
     /// 막대 아이콘 (✦ AI·붙여넣기·기록): 검정 말고 짙은 회색, 다크 모드에선 밝은 회색
@@ -498,7 +503,11 @@ final class KeyboardViewController: UIInputViewController {
             Self.iconColor = theme == nil
                 ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.80, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
                 : Self.textColor.withAlphaComponent(0.75)
-            Self.hintColor = Self.textColor.withAlphaComponent([theme == nil ? 0.6 : 0.55, 0.8, 0.92][min(max(Self.hintStyle, 0), 2)])
+            photo = KeyPhoto.image
+            let keyText = KeyPhoto.textHex ?? (photo == nil ? nil : 0xFFFFFF)
+            Self.keyTextColor = keyText.map(KeyTheme.color) ?? Self.textColor
+            Self.popupColor = keyText.map { KeyPhoto.isLight($0) ? UIColor(white: 0.2, alpha: 1) : .white } ?? Self.keyColor
+            Self.hintColor = Self.keyTextColor.withAlphaComponent([theme == nil ? 0.6 : 0.55, 0.8, 0.92][min(max(Self.hintStyle, 0), 2)])
             applyAppearance()
             // 완전히 투명하면 iOS 가 그 픽셀의 터치를 키보드에 안 넘긴다: 키 사이 틈을 누르면 아무 일도 없었다.
             // 눈에 안 보일 만큼만 칠해 두면 틈의 터치도 KeyStack.hitTest 로 와서 가까운 키로 간다.
@@ -871,19 +880,33 @@ final class KeyboardViewController: UIInputViewController {
         return row
     }
 
+    /// 키캡 바탕: 사진이 있으면 사진 (누르면 더 어둡게), 없으면 키 색
+    private static func paint(_ button: UIButton, pressed: Bool, visible: Bool = true) {
+        let photo = (button as? KeyButton)?.showPhoto(visible, pressed: pressed) == true
+        button.configuration?.background.backgroundColor = photo || !visible ? .clear : pressed ? pressedKeyColor : keyColor
+    }
+
+    /// 키마다 사진에서 자기 자리만큼을 보인다
+    private func updatePhoto() {
+        guard let photo, let keyStack else { return }
+        let keys = keyButtons.compactMap { $0 as? KeyButton }.filter { $0.superview?.isHidden != true }
+        let frames = keys.map { $0.convert($0.bounds, to: keyStack) }
+        let area = frames.reduce(CGRect.null) { $0.union($1) }
+        for (key, frame) in zip(keys, frames) { key.setPhotoPart(KeyPhoto.part(of: frame, in: area, image: photo.size)) }
+    }
+
     private func makeKey(_ title: String, units: CGFloat, bottom: Bool = false) -> UIButton {
         let letter = title.count == 1 ? title.first! : nil
         let isCharacter = letter.map { !"⇧⌫".contains($0) } ?? false
         var config = UIButton.Configuration.filled()
-        config.baseForegroundColor = Self.textColor
+        config.baseForegroundColor = Self.keyTextColor
         config.background.cornerRadius = shape.radius
         config.contentInsets = .zero
         config.titleAlignment = .center
         let button = KeyButton(configuration: config, primaryAction: nil)
         button.isMultipleTouchEnabled = true
-        button.configurationUpdateHandler = { button in
-            button.configuration?.background.backgroundColor = button.isHighlighted && !isCharacter ? Self.pressedKeyColor : Self.keyColor
-        }
+        if let photo { button.setPhoto(photo, radius: shape.radius, dim: KeyPhoto.dim) }
+        button.configurationUpdateHandler = { Self.paint($0, pressed: $0.isHighlighted && !isCharacter) }
         keyButtons.append(button)
         button.accessibilityLabel = ["⇧": "shift", "⌫": "delete", "🌐": "next keyboard", "한あA": "switch language"][title] ?? title
         keyConstraints += [
@@ -995,11 +1018,11 @@ final class KeyboardViewController: UIInputViewController {
     private func showPopup(over key: UIButton) {
         popupKey = key
         popup.font = Self.font(32)
-        popup.textColor = Self.textColor
+        popup.textColor = Self.keyTextColor
         let frame = key.convert(key.bounds, to: view)
         let width = frame.width + 16
         popup.text = key.configuration?.attributedTitle.map { String($0.characters) }
-        popup.layer.backgroundColor = Self.keyColor.resolvedColor(with: view.traitCollection).cgColor
+        popup.layer.backgroundColor = Self.popupColor.resolvedColor(with: view.traitCollection).cgColor
         popup.frame = CGRect(x: min(max(frame.midX - width / 2, 2), view.bounds.width - width - 2),
                              y: max(frame.minY - 52 * Self.scale, 0), width: width, height: 48 * Self.scale)
         if popup.superview == nil { view.addSubview(popup) }
@@ -1302,8 +1325,8 @@ final class KeyboardViewController: UIInputViewController {
         dash.configuration?.attributedTitle = symbol.map { Self.functionTitle($0, size: 22) }
             ?? (japaneseLayout ? Self.functionTitle("ー", size: 20) : nil)
         dash.configurationUpdateHandler = visible
-            ? { $0.configuration?.background.backgroundColor = $0.isHighlighted ? Self.pressedKeyColor : Self.keyColor }
-            : { $0.configuration?.background.backgroundColor = .clear }
+            ? { Self.paint($0, pressed: $0.isHighlighted) }
+            : { Self.paint($0, pressed: false, visible: false) }
         dash.isUserInteractionEnabled = visible || Self.preferences?.japanese == true
         dash.setNeedsUpdateConfiguration()
     }
@@ -1347,6 +1370,7 @@ final class KeyboardViewController: UIInputViewController {
             self.thirdLetters?.isHidden = wide
             self.thirdSymbols?.isHidden = !wide
             keyStack.layoutIfNeeded()
+            self.updatePhoto()
         }
         if let dash = dashKey, animated {
             UIView.transition(with: dash, duration: 0.28, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.styleDash() }
@@ -2105,6 +2129,10 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         updateOffsets()
+        if photo != nil {
+            keyStack?.layoutIfNeeded()
+            updatePhoto()
+        }
     }
 
     // MARK: - Candidates
@@ -3032,6 +3060,29 @@ private final class TopRoundPlate: UIView {
 final class KeyButton: UIButton {
     var onExtraTouch: (() -> Void)?
     private var extra = Set<UITouch>()
+    private var photo: UIView?, shade: UIView?, dim = 0.0
+
+    func setPhoto(_ image: UIImage, radius: CGFloat, dim: Double) {
+        let photo = UIView(frame: bounds), shade = UIView(frame: bounds)
+        photo.layer.contents = image.cgImage
+        photo.layer.cornerRadius = radius
+        photo.layer.zPosition = -1 // 글자보다 늘 뒤
+        photo.clipsToBounds = true
+        photo.isUserInteractionEnabled = false
+        for v in [photo, shade] { v.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
+        photo.addSubview(shade)
+        insertSubview(photo, at: 0)
+        (self.photo, self.shade, self.dim) = (photo, shade, dim)
+    }
+
+    func setPhotoPart(_ part: CGRect) { photo?.layer.contentsRect = part }
+
+    /// 사진이 깔린 키인지 알려 준다
+    func showPhoto(_ visible: Bool, pressed: Bool) -> Bool {
+        photo?.isHidden = !visible
+        shade?.backgroundColor = UIColor(white: 0, alpha: pressed ? min(dim + 0.25, 0.9) : dim)
+        return photo != nil
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         if isTracking, let onExtraTouch {

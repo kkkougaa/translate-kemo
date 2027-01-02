@@ -1,4 +1,5 @@
 import SeamtypeCore
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -104,6 +105,115 @@ final class WordFixTests: XCTestCase {
         XCTAssertEqual(most.top - none.top, 8, accuracy: 0.6)
         XCTAssertEqual(usual.height - none.height, 5, accuracy: 0.1)
         XCTAssertEqual(most.height - none.height, 8, accuracy: 0.1)
+    }
+
+    /// 키캡 사진: 키마다 자기 자리만 보이고, 바탕은 그대로, 글자 색과 어둡기가 먹는다
+    func testKeyPhoto() throws {
+        let whole = KeyPhoto.part(of: CGRect(x: 0, y: 0, width: 200, height: 100), in: CGRect(x: 0, y: 0, width: 200, height: 100), image: CGSize(width: 400, height: 400))
+        XCTAssertEqual(whole, CGRect(x: 0, y: 0.25, width: 1, height: 0.5))
+        XCTAssertEqual(KeyPhoto.hex(KeyTheme.color(0x12AB9F)), 0x12AB9F)
+        let defaults = try XCTUnwrap(LanguagePreferences.defaults)
+        KeyPhoto.testImage = UIGraphicsImageRenderer(size: CGSize(width: 389, height: 204)).image { c in
+            // 왼쪽 빨강, 오른쪽 파랑, 가운데 노란 동그라미
+            UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 195, height: 204))
+            UIColor.blue.setFill(); c.fill(CGRect(x: 195, y: 0, width: 194, height: 204))
+            UIColor.yellow.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 120, y: 27, width: 150, height: 150))
+        }
+        defer {
+            KeyPhoto.testImage = nil
+            [KeyPhoto.dimKey, KeyPhoto.textKey].forEach { defaults.removeObject(forKey: $0) }
+        }
+        func look(_ name: String, numbers: Bool = false) throws -> (UIImage, KeyboardViewController) {
+            let keyboard = KeyboardViewController()
+            keyboard.testProxy = ShyField("")
+            let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 251))
+            window.backgroundColor = .white
+            window.rootViewController = keyboard
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            if numbers {
+                let key = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "123" })
+                key.sendActions(for: .touchDown); key.sendActions(for: .touchUpInside)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            }
+            keyboard.view.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
+                try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+            }
+            return (image, keyboard)
+        }
+        func pixel(_ image: UIImage, _ p: CGPoint) -> [Int] {
+            var px = [UInt8](repeating: 0, count: 4)
+            let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            let cg = image.cgImage!
+            c.draw(cg, in: CGRect(x: -p.x * 2, y: p.y * 2 - CGFloat(cg.height) + 1, width: CGFloat(cg.width), height: CGFloat(cg.height)))
+            return px.prefix(3).map(Int.init)
+        }
+        /// 키의 오른쪽 아래 (글자가 없는 자리)
+        func corner(_ keyboard: KeyboardViewController, _ name: String) throws -> CGPoint {
+            let key = try XCTUnwrap(keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == name }, name)
+            let f = key.convert(key.bounds, to: nil)
+            return CGPoint(x: f.maxX - 6, y: f.maxY - 5)
+        }
+        defaults.set(0.0, forKey: KeyPhoto.dimKey)
+        let (bright, keyboard) = try look("23-photo")
+        let left = try corner(keyboard, "a"), right = try corner(keyboard, "return")
+        let red = pixel(bright, left), blue = pixel(bright, right)
+        print("=====EVAL PHOTO red=\(red) blue=\(blue)")
+        XCTAssertGreaterThan(red[0], 200); XCTAssertLessThan(red[2], 60)
+        XCTAssertGreaterThan(blue[2], 200); XCTAssertLessThan(blue[0], 60)
+        // 키 사이와 막대는 사진이 안 보인다
+        let gap = pixel(bright, CGPoint(x: left.x + 9, y: left.y))
+        XCTAssertLessThan((gap.max() ?? 0) - (gap.min() ?? 0), 30, "틈은 바탕색 \(gap)")
+        defaults.set(0.5, forKey: KeyPhoto.dimKey)
+        KeyPhoto.textHex = 0xFFE000
+        let (dark, _) = try look("24-photo-dim")
+        XCTAssertLessThan(pixel(dark, left)[0], red[0] - 70, "어둡게")
+        _ = try look("25-photo-numbers", numbers: true)
+        KeyPhoto.testImage = nil
+        KeyPhoto.textHex = 0xE0218A
+        _ = try look("26-text-color")
+    }
+
+    /// 사진 자르기: 처음엔 틀이 꽉 차고, 옮긴 자리 그대로 잘린다
+    func testKeyPhotoCrop() throws {
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { c in
+            for (i, color) in [UIColor.red, .green, .blue].enumerated() { color.setFill(); c.fill(CGRect(x: 0, y: CGFloat(i) * 300, width: 600, height: 300)) }
+        }
+        let size = CGSize(width: 378, height: 189), box = TLCropBox()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: TLCropScroll(image: source, size: size, box: box).frame(width: size.width, height: size.height))
+        window.makeKeyAndVisible()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        func color(_ image: UIImage) -> [Int] {
+            var px = [UInt8](repeating: 0, count: 4)
+            let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return px.prefix(3).map(Int.init)
+        }
+        let middle = try XCTUnwrap(box.crop(source))
+        XCTAssertEqual(middle.size.width / middle.size.height, 2, accuracy: 0.02)
+        XCTAssertGreaterThan(color(middle)[1], 200, "가운데는 초록")
+        box.scroll?.contentOffset = .zero
+        XCTAssertGreaterThan(color(try XCTUnwrap(box.crop(source)))[0], 200, "맨 위는 빨강")
+        func shot(_ name: String, _ view: some View) throws {
+            window.rootViewController = UIHostingController(rootView: view)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        let aspect = KeyPhoto.aspect(KeyShape())
+        XCTAssertEqual(aspect, 1.9, accuracy: 0.05)
+        try shot("27-crop", TLKeyPhotoCrop(image: source, aspect: aspect) { _ in })
+        KeyPhoto.testImage = middle
+        defer { KeyPhoto.testImage = nil }
+        try shot("28-photo-settings", Form { TLKeyPhotoSection(aspect: aspect) })
     }
 
     /// 피부색 입히기와, 목록의 이모지를 기계가 다 그릴 수 있는지

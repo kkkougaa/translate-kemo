@@ -260,6 +260,7 @@ struct TLKeyboardShapePage: View {
                 } footer: {
                     Text("기본은 아이폰 키보드 색이에요. 기본일 때만 아래 '키 색'으로 색을 입힐 수 있어요.")
                 }
+                TLKeyPhotoSection(aspect: KeyPhoto.aspect(shape))
                 Section {
                     ForEach(KeyShape.settings, id: \.key) { setting in
                         let (lo, hi, step) = setting.range

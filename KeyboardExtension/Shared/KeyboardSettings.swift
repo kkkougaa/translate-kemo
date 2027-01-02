@@ -240,3 +240,74 @@ struct KeyTheme: Identifiable, Equatable {
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
+
+/// 키캡에 까는 사진 한 장 (앱에서 골라 자른 것, 앱 그룹의 파일)과 어둡기, 키 글자 색.
+/// 자판 전체에 한 장을 깔고 키캡 자리만 보인다. 바탕은 그대로.
+enum KeyPhoto {
+    static let dimKey = "kbPhotoDim", textKey = "kbTextColor", maxDim = 0.8
+    static var testImage: UIImage?
+    private static var cached: (date: Date, image: UIImage)?
+
+    private static var url: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.kouga.kemotranslate")?
+            .appendingPathComponent("kb-photo.jpg")
+    }
+
+    static var image: UIImage? {
+        if let testImage { return testImage }
+        guard let url, let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
+            cached = nil
+            return nil
+        }
+        if let cached, cached.date == date { return cached.image }
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
+        let ready = image.preparingForDisplay() ?? image
+        cached = (date, ready)
+        return ready
+    }
+
+    /// nil 이면 지운다. 저장했는지 알려 준다
+    @discardableResult static func save(_ image: UIImage?) -> Bool {
+        guard let url else { return false }
+        cached = nil
+        guard let image else { try? FileManager.default.removeItem(at: url); return true }
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+
+    /// 0 (그대로) ... maxDim
+    static var dim: Double { min(max(LanguagePreferences.defaults?.object(forKey: dimKey) as? Double ?? 0.3, 0), maxDim) }
+
+    /// 직접 고른 키 글자 색 (nil: 안 골랐다)
+    static var textHex: UInt32? {
+        get { (LanguagePreferences.defaults?.object(forKey: textKey) as? Int).map { UInt32(clamping: $0) } }
+        set {
+            if let newValue { LanguagePreferences.defaults?.set(Int(newValue), forKey: textKey) }
+            else { LanguagePreferences.defaults?.removeObject(forKey: textKey) }
+        }
+    }
+
+    static func hex(_ color: UIColor) -> UInt32 {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func byte(_ v: CGFloat) -> UInt32 { UInt32((min(max(v, 0), 1) * 255).rounded()) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+
+    /// 밝은 색인가 (누른 글자 풍선의 바탕을 반대로 고른다)
+    static func isLight(_ hex: UInt32) -> Bool {
+        0.299 * Double(hex >> 16 & 0xFF) + 0.587 * Double(hex >> 8 & 0xFF) + 0.114 * Double(hex & 0xFF) > 140
+    }
+
+    /// 사진을 area 에 꽉 차게 (넘치는 쪽은 가운데만) 깔 때 key 자리에 보이는 부분 (0...1)
+    static func part(of key: CGRect, in area: CGRect, image: CGSize) -> CGRect {
+        guard area.width > 0, area.height > 0, image.width > 0, image.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        let s = max(area.width / image.width, area.height / image.height)
+        let w = image.width * s, h = image.height * s
+        return CGRect(x: (key.minX - area.minX + (w - area.width) / 2) / w, y: (key.minY - area.minY + (h - area.height) / 2) / h,
+                      width: key.width / w, height: key.height / h)
+    }
+
+    /// 키들이 차지하는 칸의 가로÷세로 (앱에서 자르는 틀)
+    static func aspect(_ shape: KeyShape) -> CGFloat { 389 / (4 * 127 / 3 * shape.height + 3 * shape.rowGap) }
+}
