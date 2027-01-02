@@ -42,11 +42,15 @@ enum CaretFix {
         func add(_ words: [String]) { for w in words where w != core && !list.contains(w) { list.append(w) } }
         if core.first.map(isHangul) == true {
             guard let keys = KoreanSentenceFix.keys(of: core) else { return (nil, []) }
-            if let spell = KoreanSpellFix.fix(core) { best = spell }
+            // 낱자가 떨어져 있는 말 (실ㅎ어): 다시 합치기만 하면 된다 (싫어)
+            let joined = HangulComposer.compose(keys: keys).flatMap { $0.strayJamo.isEmpty ? $0.text : nil } ?? core
+            if joined != core, korean.isVocabularyWord(joined) { best = joined }
+            if let spell = KoreanSpellFix.fix(joined) { best = spell }
             // 영어를 한글로 친 것 (ㅗ디ㅣㅐ → hello)
             if HangulComposer.compose(keys: keys)?.isBroken == true, keys.count >= 3, english.isKnownWord(keys.lowercased()) { best = best ?? keys }
             let found = KoreanSentenceFix.suggest(keys: keys, before: word.before, after: word.after, model: korean)
-            best = best ?? found.best
+            best = best ?? found.best ?? (joined != core ? joined : nil)
+            add([joined])
             add(found.all)
         } else {
             // 한글을 영어로 친 것 (dkssud → 안녕)

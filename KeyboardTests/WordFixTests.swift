@@ -66,11 +66,14 @@ final class WordFixTests: XCTestCase {
 
     func testFixes() {
         for (before, after, right) in [("이거 더비씨진", "것같디 어떡해", "더비싸진것같다"), ("나 안녕하세ㅛ", "", "안녕하세요"), ("너 머", "해 지금", "뭐해"),
-                                       ("오늘 왜이렇", "개 추워", "왜이렇게"), ("진짜 고마어", " 형", "고마워"), ("나 dkssud", "", "안녕"), ("i want teh", " book", "the")] {
+                                       ("오늘 왜이렇", "개 추워", "왜이렇게"), ("진짜 고마어", " 형", "고마워"), ("나 dkssud", "", "안녕"), ("i want teh", " book", "the"),
+                                       ("고쳐자긴", "하네요", "고쳐지긴하네요"), ("고쳐자긴하네요", "", "고쳐지긴하네요"), ("실ㅎ", "어", "싫어"), ("나 실ㅎ어", "", "싫어")] {
             let (best, others) = fix(before, after)
             XCTAssertTrue(best == right || others.contains(right), "\(before)|\(after) → \(best ?? "nil") \(others)")
         }
         XCTAssertEqual(fix("이거 더비씨진", "것같디 어떡해").0, "더비싸진것같다")
+        XCTAssertEqual(fix("고쳐자긴하네요", "").0, "고쳐지긴하네요")
+        XCTAssertEqual(fix("실ㅎ어", "").0, "싫어")
         for (before, after) in [("진짜 고마", "워 형"), ("새해", " 복 많이"), ("오늘 뭐", "해 지금"), ("내일 만나자", ""), ("나는 학교", "에 갔다")] {
             XCTAssertNil(fix(before, after).0, "멀쩡한 말: \(before)|\(after)")
         }
@@ -78,6 +81,15 @@ final class WordFixTests: XCTestCase {
         XCTAssertNil(CaretFix.find(before: "집에 ", after: ""))
         let word = CaretFix.find(before: "어제 \"머", after: "해\" 라고")
         XCTAssertEqual(word?.core, "머해"); XCTAssertEqual(word?.head, "\""); XCTAssertEqual(word?.tail, "\"")
+    }
+
+    /// 스페이스에서 저절로 고칠 때: 멀쩡한 말을 망치지 않는다 (고쳐지긴하네요 → 고쳐자긴하네요 로 바꾸고 있었다)
+    func testGoodWordsStay() throws {
+        for word in ["고쳐지긴하네요", "고쳐지긴했어", "고쳐지기는하네", "없어지긴하지", "이뻐지긴했네", "느려지긴하네", "고쳐지던데", "배고프긴해",
+                     "좋아지긴했네", "알려주긴했는데", "먹어보긴했어", "고쳐질까요", "물어봐야겠다"] {
+            let keys = try XCTUnwrap(KoreanSentenceFix.keys(of: word))
+            XCTAssertNil(KoreanSentenceFix.fix(keys: keys, model: heuristic.korean), word)
+        }
     }
 
     private func read(_ field: ShyField) -> FieldReader.Found? {

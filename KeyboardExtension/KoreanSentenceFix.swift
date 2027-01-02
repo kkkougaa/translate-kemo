@@ -24,7 +24,15 @@ enum KoreanSentenceFix {
         진 져 졌어 졌다 졌네 졌는데 졌지 졌음 지네 지는 지고 지면 지니까 질 질까 짐 지게 진다 져서 져요 졌어요
         줘 준 줄 줘서 줬어 준다 주네 주냐 주는 주고 주면 줄게 줄래 줬네 줬는데 주세요
         봐 봤어 본 볼게 볼까 봐야 봐도 보고 봤는데 버려 버렸어 버린 놔 놨어 둬 뒀어
+        지긴 지기 지기도 지기는 지길 지게도 지거나 지거든 지던 지더라 지던데 지잖아 지려고 지려면 지려나 지자 지자마자 지도록 지냐 지나 지죠 지나요 진다고 진다면 진다는 진데 진대 질게 질지 질수록 졌던 졌네요 졌나 졌냐 졌거든 졌으면 졌을 졌다고 졌더라 졌잖아 졌는지 졌습니다 집니다
+        주긴 주기 주기도 주거나 주던 주더라 주잖아 주려고 주자 주냐 주나 주죠 주니 주니까 주셔서 주셨어 주신 주실 주시면 준다고 준다면 준대 줄까 줄지 줬던 줬나 줬냐 줬거든 줬으면 줬다 줬다고 줬더니 줬잖아 줬어요 줘요 줘도 줘라 줍니다
+        보긴 보기 보기도 보니 보니까 보면 보자 보는 보는데 보던 보려고 보지 보죠 본다 볼래 볼게요 볼까요 봤다 봤네 봤던 봤지 봤더니 봤으면 봤어요 봐요 봐라 봐서 봅시다 보세요
+        버리긴 버리고 버리는 버리면 버리자 버리네 버릴 버릴까 버렸다 버렸네 버렸는데 버렸지 버려서 버려요 버렸어요 놓고 놓은 놓을 놨는데 놨다 놨네 놔서 놔도 두고 두면 둘게 둔 둬서 둬야 뒀는데 뒀다
+        봐야지 봐야겠다 봐야겠네 봐야겠어 봐야 봐야돼 줘야지 줘야겠다 줘야 줘야돼 줬음 줘봐 둬야지 둬야겠다 져야 져도
         """.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    /// ~다 앞의 말에 그대로 붙는 어미 (배고프다 → 배고프긴). 사전에 없다고 멀쩡한 말을 고치지 않게
+    private static let endings = ["긴", "기는", "기도", "기만", "던데", "던데요", "잖아", "잖아요"]
 
     private struct Path {
         var score = 0.0
@@ -125,7 +133,8 @@ enum KoreanSentenceFix {
 
     /// 사람이 틀렸다고 짚은 어절의 고침: 가장 그럴듯한 것과 (아는 말인데 더 나은 게 없으면 nil) 후보 넷까지.
     /// 저절로 고칠 때와 달리 빠뜨린 키를 늘 넣어 보고, 비슷한 후보가 있어도 1등을 고른다. 모의실험: 한 군데 틀린 말의
-    /// 91% 를 맞히고 95% 는 후보에 있다, 멀쩡한 말은 안 바꾼다 (`knownMargin`).
+    /// 90% 쯤 맞히고 96% 는 후보에 있다. 아는 말로 읽히는 오타 (고쳐자긴하네요) 도 85% 쯤 바꾸고,
+    /// 멀쩡한 말을 짚으면 4% 쯤 잘못 바꾼다 (`knownMargin`; 원래 글이 막대 맨 앞에 뜬다).
     static func suggest(keys: String, before: String, after: String?, model: KoreanModel) -> (best: String?, all: [String]) {
         guard KoreanContext.shared.isAvailable, keys.count <= 50, let text = HangulComposer.compose(keys: keys)?.text,
               let (units, head, tail) = split(text), (1...14).contains(units.count) else { return (nil, []) }
@@ -143,7 +152,7 @@ enum KoreanSentenceFix {
         let sure = own.unknown > 0 || top.score - own.score >= knownMargin
         return (sure ? head + all[0] + tail : nil, all.map { head + $0 + tail })
     }
-    private static let knownMargin = -1.0
+    private static let knownMargin = -4.0
 
     /// 영어로 판단됐지만 깨진 한글일 수 있는 키인가
     static func isMisreadKorean(_ keys: String, english: EnglishModel) -> Bool {
@@ -203,12 +212,16 @@ enum KoreanSentenceFix {
         return model.isVocabularyWord(w) || w.count >= 3 && (model.vocabularyCount(w) >= 3 || stem(of: w, model) != nil)
     }
 
-    /// 비싸진 → 비싸: 아는 말에 `auxiliaries` 가 붙은 것이면 앞말
+    /// 비싸진 → 비싸, 배고프긴 → 배고프다: 아는 말에 `auxiliaries` 나 `endings` 가 붙은 것이면 그 말
     private static func stem(of w: String, _ model: KoreanModel) -> String? {
         guard w.count >= 3 else { return nil }
         for n in 2..<w.count {
             let head = String(w.prefix(n)), tail = String(w.dropFirst(n))
             if auxiliaries.contains(tail), Suggestions.joins(head, tail), model.isVocabularyWord(head) { return head }
+        }
+        for ending in endings where w.hasSuffix(ending) && w.count > ending.count {
+            let base = w.dropLast(ending.count) + "다"
+            if model.isVocabularyWord(String(base)) { return String(base) }
         }
         return nil
     }
