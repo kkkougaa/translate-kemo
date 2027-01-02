@@ -83,6 +83,86 @@ final class WordFixTests: XCTestCase {
         XCTAssertEqual(word?.core, "머해"); XCTAssertEqual(word?.head, "\""); XCTAssertEqual(word?.tail, "\"")
     }
 
+    /// 피부색 입히기와, 목록의 이모지를 기계가 다 그릴 수 있는지
+    func testEmojiList() {
+        XCTAssertEqual(Emoji(text: "👍", tones: true).toned(3), "👍🏽")
+        XCTAssertEqual(Emoji(text: "✌️", tones: true).toned(1), "✌🏻")
+        XCTAssertEqual(Emoji(text: "👩‍❤️‍👨", tones: true).toned(5), "👩🏿‍❤️‍👨🏿")
+        XCTAssertEqual(Emoji(text: "🧑‍🤝‍🧑", tones: true).toned(2), "🧑🏼‍🤝‍🧑🏼")
+        XCTAssertEqual(Emoji(text: "😀", tones: false).toned(3), "😀")
+        let all = Emoji.groups.flatMap(\.emojis)
+        XCTAssertGreaterThan(all.count, 1800)
+        XCTAssertTrue(all.allSatisfy { $0.text.count == 1 }, "한 칸에 이모지 하나")
+        let missing = all.filter { !Emoji.drawable($0.text) }.map(\.text), toneless = all.filter { $0.tones && !Emoji.drawable($0.toned(1)) }.map(\.text)
+        print("=====EVAL EMOJI \(all.count) missing=\(missing) toneless=\(toneless)")
+        XCTAssertLessThan(missing.count, 10)
+        XCTAssertLessThan(toneless.count, 20)
+    }
+
+    /// 숫자 자판에서만 이모지 키가 보이고, 누르면 같은 높이에 이모지 판이 뜬다
+    func testEmojiPane() throws {
+        let suite = "emoji-test"
+        UserDefaults().removePersistentDomain(forName: suite)
+        EmojiStore.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { EmojiStore.defaults = .standard }
+        EmojiStore.note("🐺")
+        let field = ShyField("안녕", from: 2)
+        let keyboard = KeyboardViewController()
+        keyboard.testProxy = field
+        let window = UIWindow(frame: CGRect(x: 0, y: 300, width: 402, height: 247))
+        window.rootViewController = keyboard
+        window.makeKeyAndVisible()
+        func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        func key(_ label: String) -> UIButton? {
+            keyboard.view.allSubviewsForShots.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == label }
+        }
+        func press(_ label: String) throws {
+            let button = try XCTUnwrap(key(label), label)
+            button.sendActions(for: .touchDown)
+            button.sendActions(for: .touchUpInside)
+            wait(0.3)
+        }
+        func shot(_ name: String) throws {
+            guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
+            keyboard.view.layoutIfNeeded()
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
+            try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        wait(0.3)
+        XCTAssertNil(key("이모지"), "글자 자판엔 없다")
+        try press("123")
+        try shot("19-numbers-emoji")
+        let height = keyboard.view.bounds.height
+        try press("이모지")
+        XCTAssertEqual(keyboard.view.bounds.height, height, "높이는 그대로")
+        let pane = try XCTUnwrap(keyboard.view.subviews.compactMap { $0 as? EmojiPane }.first)
+        let grid = try XCTUnwrap(pane.subviews.compactMap { $0 as? UICollectionView }.first)
+        try shot("20-emoji")
+        pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 0))
+        pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 1))
+        XCTAssertEqual(field.full, "안녕🐺😀", "맨 앞은 자주 쓴 것")
+        try press("이모지 지우기")
+        XCTAssertEqual(field.full, "안녕🐺")
+        try press("이모지 스페이스")
+        XCTAssertEqual(field.full, "안녕🐺 ")
+        // 사람: 꾹 누르면 피부색, 다음부터 그 색
+        key("사람")?.sendActions(for: .touchUpInside)
+        wait(0.3)
+        pane.showTones(at: IndexPath(item: 0, section: 2))
+        try shot("21-emoji-tones")
+        key("피부색 2")?.sendActions(for: .touchUpInside)
+        wait(0.3)
+        XCTAssertEqual(field.full, "안녕🐺 👋🏼")
+        pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 2))
+        XCTAssertEqual(field.full, "안녕🐺 👋🏼👋🏼")
+        XCTAssertEqual(EmojiStore.frequent.first, "👋🏼")
+        try press("글자 자판")
+        XCTAssertNil(keyboard.view.subviews.first { $0 is EmojiPane })
+        XCTAssertNil(key("이모지"))
+        XCTAssertNotNil(key("switch language")?.configuration?.attributedTitle, "글자 자판에선 다시 언어 키")
+    }
+
     /// 스페이스에서 저절로 고칠 때: 멀쩡한 말을 망치지 않는다 (고쳐지긴하네요 → 고쳐자긴하네요 로 바꾸고 있었다)
     func testGoodWordsStay() throws {
         for word in ["고쳐지긴하네요", "고쳐지긴했어", "고쳐지기는하네", "없어지긴하지", "이뻐지긴했네", "느려지긴하네", "고쳐지던데", "배고프긴해",

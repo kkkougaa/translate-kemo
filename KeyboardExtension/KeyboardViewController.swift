@@ -475,6 +475,7 @@ final class KeyboardViewController: UIInputViewController {
         switchKey?.configuration?.attributedTitle = Self.functionTitle(current.switchLabel)
         updateSymbolKeys() // 영문 보조 글자 켜고 끄기
         translateButton?.isHidden = !current.translateButton
+        if let icon = Self.translateIcon() { translateButton?.configuration?.image = icon } // 앱에서 사진을 바꿨을 수 있다
         aiButton?.isHidden = !current.aiButton
         closeTranslation()
         afterAppear(current)
@@ -689,8 +690,6 @@ final class KeyboardViewController: UIInputViewController {
         if let p = Self.preferences {
             switchKey?.configuration?.attributedTitle = Self.functionTitle(p.switchLabel)
             translateButton?.isHidden = !p.translateButton
-            // 앱에서 캐릭터 사진을 바꿨을 수 있다
-            if let icon = Self.translateIcon() { translateButton?.configuration?.image = icon }
             aiButton?.isHidden = !p.aiButton
         }
         updateSymbolKeys()
@@ -846,6 +845,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func dropKeys() {
+        emojiPane = nil // 아래에서 화면의 것을 모두 뗀다
         view.subviews.forEach { $0.removeFromSuperview() }
         candidateRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         keyStack = nil
@@ -1251,6 +1251,13 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func relabelKeys() {
+        if let switchKey {
+            if numbers { setSymbol(switchKey, "face.smiling") } else {
+                switchKey.configuration?.image = nil
+                switchKey.configuration?.attributedTitle = Self.functionTitle(Self.preferences?.switchLabel ?? "한Aあ")
+            }
+            switchKey.accessibilityLabel = numbers ? "이모지" : "switch language"
+        }
         letterKeys.forEach { label($0.button, $0.letter) }
         for (button, letter) in symbolKeys {
             button.configuration?.attributedTitle = Self.functionTitle(numbers ? symbol(letter).map(String.init) ?? "" : "", size: 22)
@@ -1426,6 +1433,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         case "⌫":
             key = .delete
+        case "한あA" where numbers: // 숫자 자판에선 이 자리가 이모지
+            openEmoji()
+            return
         case "한あA": key = .cycle // always a switch key, unlike Esc (AppPolicy.standardSwitchKeys)
         case ".com":
             session.commit(client: client)
@@ -2773,6 +2783,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func closeTranslation() {
         guard let host = translationHost else { return }
+        closeEmoji()
         panelSink?.setActive(false)
         panelSink = nil
         client.sink = nil
@@ -2786,6 +2797,80 @@ final class KeyboardViewController: UIInputViewController {
         panelOverlay = false
         updateFixButton()
         view.setNeedsLayout()
+    }
+
+    // MARK: - 이모지
+
+    private var emojiPane: EmojiPane?
+
+    /// 숫자 자판의 웃는 얼굴 키: 키 자리에 이모지 판을 띄운다 (높이는 그대로)
+    private func openEmoji() {
+        guard emojiPane == nil, let keyStack else { return }
+        settleCheck(.now)
+        session.commit(client: client)
+        forgetTouches()
+        // 이모지 뒤에서 앞 단어를 다시 고치지 않게
+        (lastInput, lastTyped, lastFix, offer, review) = (nil, nil, nil, nil, nil)
+        popup.isHidden = true
+        let bottom = UIStackView(arrangedSubviews: [
+            emojiKey(Self.preferences?.switchLabel ?? "한Aあ", label: "글자 자판") { [unowned self] in closeEmoji() },
+            emojiKey("", label: "이모지 스페이스") { [unowned self] in tap("space") },
+            emojiKey(symbol: "delete.left", label: "이모지 지우기") { [unowned self] in tap("⌫") },
+            emojiKey(symbol: "return", label: "이모지 엔터") { [unowned self] in tap("return") },
+        ])
+        bottom.spacing = shape.gap
+        for i in [0, 2, 3] {
+            bottom.arrangedSubviews[i].widthAnchor.constraint(equalTo: bottom.widthAnchor, multiplier: 0.155).isActive = true
+        }
+        if let delete = bottom.arrangedSubviews[2] as? UIButton { repeatWhileHeld(delete) }
+        let pane = EmojiPane(scale: Self.scale, margin: Self.margin * Self.scale, barHeight: Self.barHeight * Self.scale,
+                             bottomHeight: (Self.keyHeight * shape.height - Self.clipped) * Self.scale, gap: 4 * Self.scale,
+                             tint: Self.textColor, bottom: bottom) { [unowned self] emoji in
+            feedback("space")
+            put(emoji)
+            if !sensitive { EmojiStore.note(emoji) }
+        }
+        pane.backgroundColor = UIColor(white: 0, alpha: 0.002) // 완전히 투명하면 틈의 터치가 안 온다
+        pane.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pane)
+        NSLayoutConstraint.activate([
+            pane.topAnchor.constraint(equalTo: keyStack.topAnchor),
+            pane.bottomAnchor.constraint(equalTo: keyStack.bottomAnchor),
+            pane.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pane.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        keyStack.isHidden = true
+        emojiPane = pane
+    }
+
+    /// 글자 자판으로 돌아간다
+    private func closeEmoji() {
+        guard let pane = emojiPane else { return }
+        repeating?.cancel()
+        (repeating, repeatingKey) = (nil, nil)
+        pane.removeFromSuperview()
+        emojiPane = nil
+        keyStack?.isHidden = false
+        setNumbers(false)
+        refreshCandidates()
+    }
+
+    private func emojiKey(_ title: String = "", symbol: String? = nil, label: String, action: @escaping () -> Void) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.baseForegroundColor = Self.textColor
+        config.background.cornerRadius = shape.radius
+        config.contentInsets = .zero
+        let button = UIButton(configuration: config)
+        if let symbol { setSymbol(button, symbol) } else { button.configuration?.attributedTitle = Self.functionTitle(title) }
+        button.configurationUpdateHandler = { button in
+            button.configuration?.background.backgroundColor = button.isHighlighted ? Self.pressedKeyColor : Self.keyColor
+        }
+        button.accessibilityLabel = label
+        button.addAction(UIAction { [unowned self] _ in
+            feedback(symbol == "delete.left" ? "⌫" : title.isEmpty && symbol == nil ? "space" : "123")
+            action()
+        }, for: .touchDown)
+        return button
     }
 
     /// 커서가 있는 어절 고치기: AI 버튼 왼쪽의 연필
