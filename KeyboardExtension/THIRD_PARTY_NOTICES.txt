@@ -41,3 +41,5 @@ SOFTWARE.
 ■ Mozc dictionary (mozc.dic, Japanese kana-kanji conversion; Android and Windows) — BSD 3-Clause and the dictionary sources' licenses, in full in mozc.dic.LICENSE.txt — https://github.com/google/mozc
 
 ■ unicode-emoji-json (emoji list, EmojiData.swift) — Mu-An Chiou — MIT License — https://github.com/muan/unicode-emoji-json; emoji data © Unicode, Inc. — Unicode License v3 — https://www.unicode.org/license.txt
+
+■ Unicode CLDR annotations 49.1 (emoji names and keywords in Korean, Japanese and English, emoji-names.tsv, with readings and words added) — © Unicode, Inc. — Unicode License v3 — https://www.unicode.org/license.txt

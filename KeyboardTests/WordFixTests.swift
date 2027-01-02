@@ -141,26 +141,66 @@ final class WordFixTests: XCTestCase {
         try shot("20-emoji")
         pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 0))
         pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 1))
-        XCTAssertEqual(field.full, "안녕🐺😀", "맨 앞은 자주 쓴 것")
+        XCTAssertEqual(field.full, "안녕🐺😀", "맨 앞은 최근에 쓴 것")
+        XCTAssertEqual(EmojiStore.recent, ["😀", "🐺"], "방금 쓴 것부터")
         try press("이모지 지우기")
         XCTAssertEqual(field.full, "안녕🐺")
-        try press("이모지 스페이스")
-        XCTAssertEqual(field.full, "안녕🐺 ")
-        // 사람: 꾹 누르면 피부색, 다음부터 그 색
-        key("사람")?.sendActions(for: .touchUpInside)
+        // 꾹 누르면 피부색, 다음부터 그 색
+        let hand = try XCTUnwrap(Emoji.groups[0].emojis.firstIndex { $0.text == "👋" })
+        let path = IndexPath(item: hand, section: 1)
+        grid.scrollToItem(at: path, at: .centeredHorizontally, animated: false)
         wait(0.3)
-        pane.showTones(at: IndexPath(item: 0, section: 2))
+        pane.showTones(at: path)
         try shot("21-emoji-tones")
-        key("피부색 2")?.sendActions(for: .touchUpInside)
+        try XCTUnwrap(key("피부색 2")).sendActions(for: .touchUpInside)
         wait(0.3)
-        XCTAssertEqual(field.full, "안녕🐺 👋🏼")
-        pane.collectionView(grid, didSelectItemAt: IndexPath(item: 0, section: 2))
-        XCTAssertEqual(field.full, "안녕🐺 👋🏼👋🏼")
-        XCTAssertEqual(EmojiStore.frequent.first, "👋🏼")
+        XCTAssertEqual(field.full, "안녕🐺👋🏼")
+        pane.collectionView(grid, didSelectItemAt: path)
+        XCTAssertEqual(field.full, "안녕🐺👋🏼👋🏼")
+        // 검색: 글자는 검색칸으로 가고, 고른 이모지만 앱에 들어간다
+        try press("이모지 검색")
+        wait(0.3)
+        let search = try XCTUnwrap(keyboard.view.subviews.compactMap { $0 as? EmojiSearchView }.first)
+        window.frame.size.height = 247 + EmojiSearchView.height
+        for c in "smreo" { try press(String(c)) } // 늑대
+        XCTAssertEqual(search.results.map(\.text), ["🐺"])
+        try shot("22-emoji-search")
+        let found = try XCTUnwrap(search.subviews.compactMap { $0 as? UICollectionView }.first)
+        search.collectionView(found, didSelectItemAt: IndexPath(item: 0, section: 0))
+        try press("return")
+        XCTAssertEqual(field.full, "안녕🐺👋🏼👋🏼🐺")
+        window.frame.size.height = 247
+        try press("이모지 검색 닫기")
+        XCTAssertNotNil(keyboard.view.subviews.first { $0 is EmojiPane }, "취소하면 이모지 판으로")
         try press("글자 자판")
         XCTAssertNil(keyboard.view.subviews.first { $0 is EmojiPane })
         XCTAssertNil(key("이모지"))
         XCTAssertNotNil(key("switch language")?.configuration?.attributedTitle, "글자 자판에선 다시 언어 키")
+        for c in "dk" { try press(String(c)) }
+        XCTAssertEqual(field.full, "안녕🐺👋🏼👋🏼🐺아", "글자는 다시 앱으로")
+    }
+
+    /// 종류 탭에 쓸 만한 공개 SF 심볼이 있는지 적어 둔다
+    func testSymbolNames() {
+        let root = ProcessInfo.processInfo.environment["SIMULATOR_ROOT"] ?? ""
+        for bundle in ["CoreGlyphs", "CoreGlyphsPrivate"] {
+            let path = "\(root)/System/Library/CoreServices/\(bundle).bundle/name_availability.plist"
+            let names = ((NSDictionary(contentsOfFile: path)?["symbols"] as? NSDictionary)?.allKeys as? [String] ?? []).sorted()
+            let near = names.filter { n in ["dog", "apple", "emoji", "fruit", "smil", "grin", "paw", "car.side", "soccer"].contains { n.contains($0) } && !n.contains("applewatch") }
+            print("=====EVAL SYMBOLS \(bundle) \(names.count) \(near.map { UIImage(systemName: $0) == nil ? "(" + $0 + ")" : $0 }.joined(separator: " "))")
+        }
+    }
+
+    func testEmojiSearch() {
+        func find(_ q: String) -> [String] { EmojiNames.find(q).map(\.text) }
+        for (q, emoji) in [("웃음", "😂"), ("고양이", "🐱"), ("고야", "🐱"), ("하트", "❤️"), ("따봉", "👍"), ("ㅎㅎ", "😂"), ("ねこ", "🐱"), ("ねk", "🐱"), ("いぬ", "🐶"),
+                           ("猫", "🐱"), ("わらう", "😂"), ("cat", "🐱"), ("Love", "❤️"), ("생일", "🎂"), ("한국", "🇰🇷"), ("새해", "🎊"), ("졸려", "😪")] {
+            let found = find(q)
+            print("=====EVAL FIND \(q) → \(found.prefix(12).joined())")
+            XCTAssertTrue(found.contains(emoji), "\(q) → \(emoji)")
+        }
+        XCTAssertEqual(find("뷁뷁뷁"), [])
+        XCTAssertEqual(find(""), [])
     }
 
     /// 스페이스에서 저절로 고칠 때: 멀쩡한 말을 망치지 않는다 (고쳐지긴하네요 → 고쳐자긴하네요 로 바꾸고 있었다)
