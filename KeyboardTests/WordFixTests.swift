@@ -139,7 +139,7 @@ final class WordFixTests: XCTestCase {
             keyboard.view.layoutIfNeeded()
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { window.layer.render(in: $0.cgContext) }
             if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] {
                 try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                 try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
@@ -205,7 +205,7 @@ final class WordFixTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
             guard let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
             try image.pngData()!.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
         }
         let aspect = KeyPhoto.aspect(KeyShape())
