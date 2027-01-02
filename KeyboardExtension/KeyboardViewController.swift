@@ -2519,7 +2519,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 커서가 있는 어절 고치기
 
     /// 고친 뒤 막대에 띄우는 것: 지금 들어가 있는 글과 바꿀 수 있는 글들 (원래 글 포함)
-    private var caretChoices: (current: String, options: [(label: String, text: String)])?
+    private var caretChoices: (current: String, options: [(label: String, text: String)], at: CFTimeInterval)?
     private var caretNote: String?
     private var shownCaretWord: CaretFix.Word?
 
@@ -2532,7 +2532,8 @@ final class KeyboardViewController: UIInputViewController {
     /// 커서가 다른 어절로 갔으면 막대의 "수정" 을 켜고 끈다
     private func caretChanged() {
         guard Self.session != nil, keyStack != nil, session.keys.isEmpty, session.conversion == nil, check == nil else { return }
-        if let c = caretChoices, textDocumentProxy.documentContextBeforeInput?.hasSuffix(c.current) != true { caretChoices = nil }
+        // 바꾸는 도중의 알림엔 앱이 아직 덜 따라온 글이 보인다: 그걸로 후보를 지우지 않는다
+        if let c = caretChoices, CACurrentMediaTime() - c.at > 0.6, textDocumentProxy.documentContextBeforeInput?.hasSuffix(c.current) != true { caretChoices = nil }
         let word = caretWord()
         guard word != shownCaretWord else { return }
         caretNote = nil
@@ -2547,7 +2548,7 @@ final class KeyboardViewController: UIInputViewController {
             for option in c.options where option.text != c.current {
                 addCandidate(option.label, selected: false) { [unowned self] in
                     guard swap(c.current, with: option.text) else { caretChoices = nil; return }
-                    caretChoices = (option.text, c.options)
+                    caretChoices = (option.text, c.options, CACurrentMediaTime())
                 }
             }
         } else if let word, caretNote == nil {
@@ -2581,7 +2582,7 @@ final class KeyboardViewController: UIInputViewController {
             forgetTouches()
             lastInput = nil
             (offer, lastFix, review, lastTyped) = (nil, nil, nil, nil)
-            caretChoices = (text, [(text, text)] + others.map { ($0, $0) } + [("“\(word.whole)”", word.whole)])
+            caretChoices = (text, [(text, text)] + others.map { ($0, $0) } + [("“\(word.whole)”", word.whole)], CACurrentMediaTime())
         }
     }
 
