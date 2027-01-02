@@ -455,7 +455,7 @@ final class EmojiSearchView: UIView, UICollectionViewDataSource, UICollectionVie
         field.configuration?.attributedTitle = AttributedString(text.isEmpty ? "이모지 검색" : text + "|", attributes: .init([.font: font]))
         field.configuration?.baseForegroundColor = text.isEmpty ? tint.withAlphaComponent(0.55) : tint
         results = EmojiNames.find(text)
-        empty.text = !results.isEmpty ? "" : text.isEmpty ? "웃음, 고양이, ねこ, heart 처럼 쳐 보세요" : "찾은 이모지가 없어요"
+        empty.text = results.isEmpty && !text.isEmpty ? "찾은 이모지가 없어요" : ""
         grid.reloadData()
         grid.setContentOffset(.zero, animated: false)
     }
