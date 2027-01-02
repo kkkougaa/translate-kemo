@@ -2603,7 +2603,10 @@ final class KeyboardViewController: UIInputViewController {
         let word = caretWord()
         shownCaretWord = word
         if caretAITask != nil { // 묻는 중: 답이 오면 바뀐다
-            addCandidate("AI 가 고치는 중…", selected: false) {}
+            addCandidate("AI 가 고치는 중… (누르면 취소)", selected: false) { [unowned self] in
+                caretAITask?.cancel()
+                caretAITask = nil
+            }
             return
         }
         if let caretNote { addCandidate(caretNote, selected: false) {} }
